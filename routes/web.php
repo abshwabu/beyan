@@ -3,6 +3,7 @@
 use App\Domain\Academics\Http\Controllers\AcademicYearController;
 use App\Domain\Academics\Http\Controllers\ClassGroupController;
 use App\Domain\Academics\Http\Controllers\CourseController;
+use App\Domain\Academics\Http\Controllers\CurriculumController;
 use App\Domain\Academics\Http\Controllers\TeacherTimetableController;
 use App\Domain\Attendance\Http\Controllers\AttendanceController;
 use App\Domain\Auth\Http\Controllers\AuthenticatedSessionController;
@@ -171,6 +172,18 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::post('/', [CourseController::class, 'store'])->name('store');
         Route::put('/{id}', [CourseController::class, 'update'])->name('update');
         Route::delete('/{id}', [CourseController::class, 'destroy'])->name('destroy');
+    });
+
+    // Curriculums, Parts & Progress Tracking
+    Route::prefix('curriculums')->name('curriculums.')->group(function () {
+        Route::get('/', [CurriculumController::class, 'index'])->name('index');
+        Route::post('/', [CurriculumController::class, 'store'])->name('store');
+        Route::get('/tracker', [CurriculumController::class, 'tracker'])->name('tracker');
+        Route::post('/progress', [CurriculumController::class, 'storeProgress'])->name('progress.store');
+        Route::get('/{id}', [CurriculumController::class, 'show'])->name('show');
+        Route::delete('/{id}', [CurriculumController::class, 'destroy'])->name('destroy');
+        Route::post('/{curriculum}/parts', [CurriculumController::class, 'storePart'])->name('parts.store');
+        Route::delete('/{curriculum}/parts/{part}', [CurriculumController::class, 'destroyPart'])->name('parts.destroy');
     });
 
     // Academic Years

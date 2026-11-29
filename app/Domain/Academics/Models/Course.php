@@ -43,4 +43,9 @@ class Course extends Model
     {
         return $this->hasMany(ClassGroup::class, 'course_id');
     }
+
+    public function curriculums(): HasMany
+    {
+        return $this->hasMany(Curriculum::class, 'course_id');
+    }
 }

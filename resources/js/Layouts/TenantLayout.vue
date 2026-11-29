@@ -63,6 +63,8 @@ const navSections = computed(() => {
           : []),
         { name: 'Timetable', href: route('timetable.today'), path: '/timetable', icon: '📅' },
         { name: 'Attendance', href: route('attendance.index'), path: '/attendance', icon: '✓' },
+        { name: 'Curriculums', href: route('curriculums.index'), path: '/curriculums', exactOnly: true, icon: '📑' },
+        { name: 'Progress Tracker', href: route('curriculums.tracker'), path: '/curriculums/tracker', icon: '📈' },
       ],
     },
     {
