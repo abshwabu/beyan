@@ -10,6 +10,7 @@ use App\Domain\Auth\Http\Controllers\PasswordResetController;
 use App\Domain\Auth\Http\Controllers\UserInvitationController;
 use App\Domain\Finance\Http\Controllers\FinanceController;
 use App\Domain\Hifz\Http\Controllers\HifzController;
+use App\Domain\Hifz\Http\Controllers\QaidaController;
 use App\Domain\Institution\Http\Controllers\DashboardController;
 use App\Domain\Institution\Http\Controllers\InstitutionRegistrationController;
 use App\Domain\Institution\Http\Controllers\LandingPageController;
@@ -244,6 +245,13 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::post('/students/{student}/targets', [HifzController::class, 'storeTarget'])->name('student.targets.store');
         Route::post('/students/{student}/certifications', [HifzController::class, 'storeCertification'])->name('student.certifications.store');
         Route::get('/students/{student}/compare', [HifzController::class, 'compareProgress'])->name('student.compare');
+    });
+
+    // Qaida 18-Lesson Tracking
+    Route::prefix('qaida')->name('qaida.')->group(function () {
+        Route::get('/', [QaidaController::class, 'index'])->name('index');
+        Route::get('/fast-entry', [QaidaController::class, 'fastEntry'])->name('fast-entry');
+        Route::post('/entries', [QaidaController::class, 'store'])->name('entries.store');
     });
 
     // Reports

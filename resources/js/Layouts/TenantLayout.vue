@@ -70,6 +70,8 @@ const navSections = computed(() => {
       items: [
         { name: "Qur'an & Hifz", href: route('hifz.index'), path: '/hifz', exactOnly: true, icon: '📖' },
         { name: 'Fast Entry', href: route('hifz.fast-entry'), path: '/hifz/fast-entry', icon: '⚡' },
+        { name: 'Qaida Progress', href: route('qaida.index'), path: '/qaida', exactOnly: true, icon: '🔤' },
+        { name: 'Qaida Fast Entry', href: route('qaida.fast-entry'), path: '/qaida/fast-entry', icon: '✨' },
       ],
     },
   ];
@@ -91,7 +93,7 @@ const navSections = computed(() => {
 const isItemActive = (item) => {
   const url = page.url || '';
   if (item.exactOnly) {
-    return url === '/hifz' || url.startsWith('/hifz?');
+    return url === item.path || url.startsWith(item.path + '?');
   }
   return isCurrent(item.path);
 };
