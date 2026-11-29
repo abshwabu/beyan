@@ -239,6 +239,8 @@ class HifzValidationAndEntryTest extends TestCase
 
         $response->assertOk();
         $response->assertJsonCount(114, 'surahs');
+        $response->assertJsonPath('surahs.0.english_name', 'Al-Fatihah');
+        $response->assertJsonPath('surahs.0.arabic_name', 'الفاتحة');
         $response->assertJsonPath('last_sabaq.surah_number', 2);
         $response->assertJsonPath('last_sabaq.end_ayah', 15);
         $response->assertJsonPath('last_sabaq.suggested_start_ayah', 16);

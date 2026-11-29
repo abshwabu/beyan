@@ -98,7 +98,7 @@ class HifzController extends Controller
         // 2. Reference list of all 114 Surahs
         $surahs = QuranSurah::query()
             ->orderBy('number')
-            ->get(['number', 'name', 'english_name', 'arabic_name', 'total_ayahs']);
+            ->get(['number', 'name_arabic', 'name_english', 'name_transliteration', 'total_ayahs']);
 
         // 3. Pre-fill latest sabaq if student_id is provided
         $lastSabaq = null;
