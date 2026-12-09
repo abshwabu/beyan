@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Head, Link, useForm, router } from '@inertiajs/vue3';
 
 const props = defineProps({
@@ -15,7 +15,102 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  attendance: {
+    type: Object,
+    default: () => ({
+      summary: {
+        attended_count: 0,
+        total_records: 0,
+        present_count: 0,
+        late_count: 0,
+        absent_count: 0,
+        excused_count: 0,
+        attendance_percentage: 0,
+      },
+      records: [],
+      start_date: '',
+      end_date: '',
+    }),
+  },
 });
+
+const statusPriority = { present: 4, late: 3, excused: 2, absent: 1 };
+const statusLabel = { present: 'Present', late: 'Late', excused: 'Excused', absent: 'Absent' };
+
+const formatLocalYmd = (d) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const attendanceGrid = computed(() => {
+  const recordsMap = {};
+  for (const rec of props.attendance?.records || []) {
+    if (!rec.date) continue;
+    const prev = recordsMap[rec.date];
+    if (!prev || (statusPriority[rec.status] || 0) > (statusPriority[prev.status] || 0)) {
+      recordsMap[rec.date] = rec;
+    }
+  }
+
+  const endStr = props.attendance?.end_date || formatLocalYmd(new Date());
+  const startStr = props.attendance?.start_date;
+  const startDate = startStr ? new Date(`${startStr}T00:00:00`) : (() => {
+    const d = new Date(`${endStr}T00:00:00`);
+    d.setDate(d.getDate() - 25 * 7 - d.getDay());
+    return d;
+  })();
+
+  const weeks = [];
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let lastMonth = -1;
+
+  for (let w = 0; w < 26; w++) {
+    const days = [];
+    let monthLabel = '';
+    for (let d = 0; d < 7; d++) {
+      const cur = new Date(startDate);
+      cur.setDate(startDate.getDate() + w * 7 + d);
+      const ymd = formatLocalYmd(cur);
+      const isFuture = ymd > endStr;
+      const rec = recordsMap[ymd] || null;
+
+      if (d === 0 && cur.getMonth() !== lastMonth && !isFuture) {
+        monthLabel = monthNames[cur.getMonth()];
+        lastMonth = cur.getMonth();
+      }
+
+      days.push({
+        date: ymd,
+        isFuture,
+        status: rec?.status || null,
+        tooltip: isFuture
+          ? ''
+          : `${ymd}: ${rec ? statusLabel[rec.status] || rec.status : 'No session recorded'}`,
+      });
+    }
+    weeks.push({ index: w, monthLabel, days });
+  }
+
+  return weeks;
+});
+
+const getAttendanceCellClass = (day) => {
+  if (day.isFuture) return 'bg-transparent';
+  switch (day.status) {
+    case 'present':
+      return 'bg-emerald-500 ring-1 ring-emerald-600/20';
+    case 'late':
+      return 'bg-amber-400 ring-1 ring-amber-500/20';
+    case 'excused':
+      return 'bg-sky-400 ring-1 ring-sky-500/20';
+    case 'absent':
+      return 'bg-rose-400 ring-1 ring-rose-500/20';
+    default:
+      return 'bg-slate-100 ring-1 ring-slate-200/70';
+  }
+};
 
 const showStatusModal = ref(false);
 const showTransferModal = ref(false);
@@ -245,8 +340,87 @@ const getStatusBadgeClass = (s) => {
           </div>
         </div>
 
-        <!-- Right: Enrollment History, Status History & Documents -->
+        <!-- Right: Attendance, Enrollment History, Status History & Documents -->
         <div class="space-y-6 lg:col-span-2">
+          <!-- Attendance Activity (GitHub-style Heatmap) -->
+          <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200/90 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Attendance Activity</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5">Last 26 weeks daily attendance</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-sm font-black text-slate-900 bg-slate-100 border border-slate-200 px-3 py-1 rounded-xl">
+                  {{ attendance.summary?.attended_count || 0 }} / {{ attendance.summary?.total_records || 0 }}
+                </span>
+                <span
+                  :class="[
+                    'px-2.5 py-1 rounded-xl text-xs font-bold border',
+                    (attendance.summary?.attendance_percentage || 0) >= 80
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : (attendance.summary?.attendance_percentage || 0) >= 50
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-slate-50 text-slate-600 border-slate-200'
+                  ]"
+                >
+                  {{ Math.round(attendance.summary?.attendance_percentage || 0) }}%
+                </span>
+              </div>
+            </div>
+
+            <!-- Commit-style Grid -->
+            <div class="overflow-x-auto pb-1">
+              <div class="inline-flex gap-2 items-end">
+                <!-- Weekday labels -->
+                <div class="grid grid-rows-7 gap-1 text-[10px] font-medium text-slate-400 pr-1 pb-0.5">
+                  <span class="h-3 leading-3"></span>
+                  <span class="h-3 leading-3">Mon</span>
+                  <span class="h-3 leading-3"></span>
+                  <span class="h-3 leading-3">Wed</span>
+                  <span class="h-3 leading-3"></span>
+                  <span class="h-3 leading-3">Fri</span>
+                  <span class="h-3 leading-3"></span>
+                </div>
+
+                <!-- Weeks columns -->
+                <div class="space-y-1">
+                  <div class="flex gap-1 text-[10px] font-medium text-slate-400 h-4">
+                    <div v-for="week in attendanceGrid" :key="`m-${week.index}`" class="w-3 shrink-0 overflow-visible whitespace-nowrap">
+                      {{ week.monthLabel }}
+                    </div>
+                  </div>
+                  <div class="flex gap-1">
+                    <div v-for="week in attendanceGrid" :key="week.index" class="grid grid-rows-7 gap-1">
+                      <div
+                        v-for="day in week.days"
+                        :key="day.date"
+                        :title="day.tooltip"
+                        :class="['w-3 h-3 rounded-[3px] transition-transform hover:scale-125', getAttendanceCellClass(day)]"
+                      ></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Breakdown & Legend -->
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+              <div class="flex flex-wrap items-center gap-3 font-medium">
+                <span>Present: <strong class="text-emerald-700">{{ attendance.summary?.present_count || 0 }}</strong></span>
+                <span>Late: <strong class="text-amber-600">{{ attendance.summary?.late_count || 0 }}</strong></span>
+                <span>Excused: <strong class="text-sky-600">{{ attendance.summary?.excused_count || 0 }}</strong></span>
+                <span>Absent: <strong class="text-rose-600">{{ attendance.summary?.absent_count || 0 }}</strong></span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-[2px] bg-slate-100 ring-1 ring-slate-200"></span> None</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-[2px] bg-emerald-500"></span> Present</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-[2px] bg-amber-400"></span> Late</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-[2px] bg-sky-400"></span> Excused</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-[2px] bg-rose-400"></span> Absent</span>
+              </div>
+            </div>
+          </div>
+
           <!-- Class Enrollment History (Effective-dated) -->
           <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200/90 space-y-4">
             <div class="flex items-center justify-between border-b border-slate-100 pb-2">

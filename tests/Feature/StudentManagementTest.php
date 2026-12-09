@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Attendance\Models\AttendanceRecord;
 use App\Domain\Auth\Models\User;
 use App\Domain\Finance\Models\FeePlan;
 use App\Domain\Institution\Models\Institution;
@@ -347,5 +348,48 @@ class StudentManagementTest extends TestCase
             'period' => now()->format('Y-m'),
             'status' => 'unpaid',
         ]);
+    }
+
+    public function test_student_show_includes_attendance_summary_and_records(): void
+    {
+        $this->actingAs($this->admin);
+
+        $student = Student::create([
+            'institution_id' => $this->institution->id,
+            'full_name' => 'Maryam Attendance',
+            'gender' => 'female',
+            'status' => 'active',
+        ]);
+
+        AttendanceRecord::create([
+            'institution_id' => $this->institution->id,
+            'student_id' => $student->id,
+            'date' => now()->subDays(2)->toDateString(),
+            'status' => 'present',
+        ]);
+        AttendanceRecord::create([
+            'institution_id' => $this->institution->id,
+            'student_id' => $student->id,
+            'date' => now()->subDay()->toDateString(),
+            'status' => 'late',
+        ]);
+        AttendanceRecord::create([
+            'institution_id' => $this->institution->id,
+            'student_id' => $student->id,
+            'date' => now()->toDateString(),
+            'status' => 'absent',
+        ]);
+
+        $response = $this->get(route('students.show', $student->id));
+        $response->assertOk();
+        $response->assertInertia(fn ($page) => $page
+            ->component('Students/Show')
+            ->where('attendance.summary.attended_count', 2)
+            ->where('attendance.summary.total_records', 3)
+            ->where('attendance.summary.present_count', 1)
+            ->where('attendance.summary.late_count', 1)
+            ->where('attendance.summary.absent_count', 1)
+            ->has('attendance.records', 3)
+        );
     }
 }

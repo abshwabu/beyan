@@ -4,6 +4,8 @@ namespace App\Domain\Students\Http\Controllers;
 
 use App\Domain\Academics\Models\ClassGroup;
 use App\Domain\Academics\Services\TimetableConflictService;
+use App\Domain\Attendance\Models\AttendanceRecord;
+use App\Domain\Attendance\Services\AttendanceAnalyticsService;
 use App\Domain\Finance\Actions\GenerateInvoiceAction;
 use App\Domain\Finance\Models\FeePlan;
 use App\Domain\Platform\Services\PlanLimitService;
@@ -12,6 +14,7 @@ use App\Domain\Students\Models\Student;
 use App\Domain\Students\Models\StudentDocument;
 use App\Domain\Students\Search\StudentSearchInterface;
 use App\Http\Controllers\Controller;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -141,6 +144,7 @@ class StudentController extends Controller
             'student' => $student,
             'feePlans' => $this->activeFeePlans($student->institution_id),
             'classGroups' => $this->activeClassGroups($student->institution_id),
+            'attendance' => $this->studentAttendanceSummary($student),
         ]);
     }
 
@@ -427,5 +431,44 @@ class StudentController extends Controller
             ->with('course:id,name')
             ->orderBy('name')
             ->get(['id', 'name', 'course_id', 'capacity', 'type']);
+    }
+
+    /**
+     * Build attendance summary and recent daily records for the student's profile heatmap.
+     *
+     * @return array<string, mixed>
+     */
+    protected function studentAttendanceSummary(Student $student): array
+    {
+        $stats = app(AttendanceAnalyticsService::class)->computeStudentPercentage($student->id);
+        $attended = $stats['present_count'] + $stats['late_count'];
+
+        $startDate = Carbon::today()->subWeeks(25)->startOfWeek(Carbon::SUNDAY);
+
+        $records = AttendanceRecord::where('student_id', $student->id)
+            ->where('date', '>=', $startDate->toDateString())
+            ->orderBy('date')
+            ->get(['id', 'date', 'status', 'note'])
+            ->map(fn (AttendanceRecord $r) => [
+                'date' => $r->date?->format('Y-m-d'),
+                'status' => $r->status,
+                'note' => $r->note,
+            ])
+            ->values();
+
+        return [
+            'summary' => [
+                'attended_count' => $attended,
+                'total_records' => $stats['total_records'],
+                'present_count' => $stats['present_count'],
+                'late_count' => $stats['late_count'],
+                'absent_count' => $stats['absent_count'],
+                'excused_count' => $stats['excused_count'],
+                'attendance_percentage' => $stats['attendance_percentage'],
+            ],
+            'records' => $records,
+            'start_date' => $startDate->toDateString(),
+            'end_date' => Carbon::today()->toDateString(),
+        ];
     }
 }
