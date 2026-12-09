@@ -337,10 +337,10 @@ const getInitials = (name) => {
                 <!-- Current Class -->
                 <td class="px-6 py-4 whitespace-nowrap text-slate-700 text-xs sm:text-sm">
                   <span
-                    v-if="student.current_enrollment?.class_name"
+                    v-if="student.class_groups?.[0]?.name || student.current_enrollment?.class_name"
                     class="font-medium text-slate-800"
                   >
-                    {{ student.current_enrollment.class_name }}
+                    {{ student.class_groups?.[0]?.name || student.current_enrollment.class_name }}
                   </span>
                   <span v-else class="text-slate-400 italic text-xs">
                     Unassigned

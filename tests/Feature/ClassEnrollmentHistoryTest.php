@@ -6,10 +6,13 @@ use App\Domain\Academics\Models\ClassEnrollment;
 use App\Domain\Academics\Models\ClassGroup;
 use App\Domain\Academics\Models\Course;
 use App\Domain\Academics\Services\TimetableConflictService;
+use App\Domain\Auth\Models\User;
 use App\Domain\Institution\Models\Institution;
 use App\Domain\Institution\Tenancy\TenantManager;
 use App\Domain\Students\Models\Student;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 class ClassEnrollmentHistoryTest extends TestCase
@@ -112,5 +115,110 @@ class ClassEnrollmentHistoryTest extends TestCase
         $this->assertCount(2, $allEnrollments);
         $this->assertEquals($this->classGroup1->id, $allEnrollments[0]->class_group_id);
         $this->assertEquals($this->classGroup2->id, $allEnrollments[1]->class_group_id);
+    }
+
+    protected function actingAsAdmin(): User
+    {
+        app(PermissionRegistrar::class)->setPermissionsTeamId($this->institution->id);
+        $this->seed(RolePermissionSeeder::class);
+
+        $admin = User::withoutInstitutionScope()->create([
+            'institution_id' => $this->institution->id,
+            'name' => 'Admin Staff',
+            'email' => 'admin@beyan.edu.et',
+            'password' => bcrypt('secret123'),
+            'role' => 'admin',
+        ]);
+        $admin->assignRole('Admin');
+        $this->actingAs($admin);
+
+        return $admin;
+    }
+
+    public function test_registering_student_with_class_group_id_attaches_class_enrollment_and_student_enrollment(): void
+    {
+        $this->actingAsAdmin();
+
+        $response = $this->postJson(route('students.store'), [
+            'full_name' => 'Amina Yusuf',
+            'gender' => 'female',
+            'admission_date' => '2026-03-01',
+            'class_group_id' => $this->classGroup1->id,
+        ]);
+
+        $response->assertStatus(201);
+        $student = Student::findOrFail($response->json('id'));
+
+        $this->assertCount(1, $student->classGroups);
+        $this->assertEquals($this->classGroup1->id, $student->classGroups->first()->id);
+        $this->assertEquals(1, $this->classGroup1->activeEnrollments()->count());
+        $this->assertNotNull($student->currentEnrollment);
+        $this->assertEquals($this->classGroup1->name, $student->currentEnrollment->class_name);
+    }
+
+    public function test_transferring_student_by_class_group_id_updates_both_class_and_student_enrollments(): void
+    {
+        $this->actingAsAdmin();
+
+        $regResponse = $this->postJson(route('students.store'), [
+            'full_name' => 'Bilal Ahmed',
+            'gender' => 'male',
+            'admission_date' => '2026-01-15',
+            'class_group_id' => $this->classGroup1->id,
+        ]);
+        $regResponse->assertStatus(201);
+        $student = Student::findOrFail($regResponse->json('id'));
+
+        $transferResponse = $this->postJson(route('students.transfer', $student->id), [
+            'class_group_id' => $this->classGroup2->id,
+            'transfer_date' => '2026-05-01',
+            'notes' => 'Promoted to Level 2',
+        ]);
+        $transferResponse->assertOk();
+
+        $student->refresh();
+        $this->assertCount(1, $student->classGroups);
+        $this->assertEquals($this->classGroup2->id, $student->classGroups->first()->id);
+        $this->assertEquals(0, $this->classGroup1->activeEnrollments()->count());
+        $this->assertEquals(1, $this->classGroup2->activeEnrollments()->count());
+        $this->assertEquals($this->classGroup2->name, $student->currentEnrollment->class_name);
+        $this->assertCount(2, $student->classEnrollments);
+    }
+
+    public function test_enrolling_and_unenrolling_student_from_class_group_and_filtering_roster(): void
+    {
+        $this->actingAsAdmin();
+
+        $enrollResponse = $this->postJson(route('classes.enroll', $this->classGroup1->id), [
+            'student_id' => $this->student->id,
+            'start_date' => '2026-02-01',
+        ]);
+        $enrollResponse->assertStatus(201);
+
+        $this->assertEquals(1, $this->classGroup1->activeEnrollments()->count());
+        $this->assertTrue($this->student->classGroups()->where('class_groups.id', $this->classGroup1->id)->exists());
+
+        // Duplicate active enrollment is rejected
+        $duplicateResponse = $this->postJson(route('classes.enroll', $this->classGroup1->id), [
+            'student_id' => $this->student->id,
+        ]);
+        $duplicateResponse->assertStatus(422);
+
+        // Filtering students by class name finds the enrolled student
+        $rosterResponse = $this->getJson(route('students.index', ['class' => $this->classGroup1->name]));
+        $rosterResponse->assertOk();
+        $this->assertCount(1, $rosterResponse->json('data'));
+        $this->assertEquals($this->student->id, $rosterResponse->json('data.0.id'));
+
+        // Unenroll preserves history as dropped
+        $unenrollResponse = $this->deleteJson(route('classes.unenroll', [$this->classGroup1->id, $this->student->id]));
+        $unenrollResponse->assertOk();
+
+        $this->assertEquals(0, $this->classGroup1->activeEnrollments()->count());
+        $this->assertDatabaseHas('class_enrollments', [
+            'student_id' => $this->student->id,
+            'class_group_id' => $this->classGroup1->id,
+            'status' => 'dropped',
+        ]);
     }
 }

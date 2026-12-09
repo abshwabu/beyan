@@ -45,7 +45,7 @@ class Fts5StudentSearch implements StudentSearchInterface
                 ->toArray();
 
             $query = Student::query()
-                ->with(['guardians', 'currentEnrollment', 'teachers'])
+                ->with(['guardians', 'currentEnrollment', 'classGroups', 'teachers'])
                 ->whereIn('id', $matchingIds);
 
             $user = auth()->user();
@@ -61,8 +61,13 @@ class Fts5StudentSearch implements StudentSearchInterface
 
             if (! empty($filters['class'])) {
                 $className = $filters['class'];
-                $query->whereHas('currentEnrollment', function ($q) use ($className) {
-                    $q->where('class_name', $className);
+                $query->where(function ($q) use ($className) {
+                    $q->whereHas('classGroups', function ($cg) use ($className) {
+                        $cg->where('class_groups.name', $className)
+                            ->orWhere('class_groups.id', $className);
+                    })->orWhereHas('currentEnrollment', function ($ce) use ($className) {
+                        $ce->where('class_name', $className);
+                    });
                 });
             }
 

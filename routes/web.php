@@ -164,6 +164,8 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::post('/', [ClassGroupController::class, 'store'])->name('store');
         Route::put('/{id}', [ClassGroupController::class, 'update'])->name('update');
         Route::delete('/{id}', [ClassGroupController::class, 'destroy'])->name('destroy');
+        Route::post('/{id}/enroll', [ClassGroupController::class, 'enrollStudent'])->name('enroll');
+        Route::delete('/{id}/students/{studentId}', [ClassGroupController::class, 'unenrollStudent'])->name('unenroll');
     });
 
     // Courses & Curriculum (for Institution Owners & Admins)

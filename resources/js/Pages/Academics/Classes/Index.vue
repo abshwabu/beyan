@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm, router } from '@inertiajs/vue3';
 
 const props = defineProps({
   classes: {
@@ -19,11 +19,19 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  students: {
+    type: Array,
+    default: () => [],
+  },
 });
 
 // Modals
 const showCreateModal = ref(false);
 const editingClass = ref(null);
+const managingStudentsClassId = ref(null);
+const managingStudentsClass = computed(() =>
+  props.classes.find((c) => c.id === managingStudentsClassId.value) || null
+);
 
 // Weekday definitions (0=Sunday .. 6=Saturday matching Carbon/PHP dayOfWeek)
 const weekdays = [
@@ -125,6 +133,43 @@ const submitEdit = () => {
 const deleteClass = (id, name) => {
   if (confirm(`Are you sure you want to delete class "${name}"?`)) {
     useForm({}).delete(route('classes.destroy', id));
+  }
+};
+
+const enrollForm = useForm({
+  student_id: '',
+  start_date: new Date().toISOString().slice(0, 10),
+  notes: '',
+});
+
+const availableStudentsForClass = computed(() => {
+  if (!managingStudentsClass.value) return [];
+  const enrolledIds = new Set((managingStudentsClass.value.enrolled_students || []).map((s) => s.id));
+  return props.students.filter((s) => !enrolledIds.has(s.id));
+});
+
+const openStudentsModal = (c) => {
+  managingStudentsClassId.value = c.id;
+  enrollForm.reset('student_id', 'notes');
+  enrollForm.clearErrors();
+};
+
+const submitEnroll = () => {
+  if (!managingStudentsClass.value) return;
+  enrollForm.post(route('classes.enroll', managingStudentsClass.value.id), {
+    preserveScroll: true,
+    onSuccess: () => {
+      enrollForm.reset('student_id', 'notes');
+    },
+  });
+};
+
+const unenrollStudent = (student) => {
+  if (!managingStudentsClass.value) return;
+  if (confirm(`Remove ${student.full_name} from "${managingStudentsClass.value.name}"?`)) {
+    router.delete(route('classes.unenroll', [managingStudentsClass.value.id, student.id]), {
+      preserveScroll: true,
+    });
   }
 };
 
@@ -365,6 +410,13 @@ const getTypeBadge = (type) => {
             </Link>
 
             <div class="flex items-center gap-2">
+              <button
+                type="button"
+                @click="openStudentsModal(c)"
+                class="px-2.5 py-1 text-emerald-700 hover:text-emerald-900 font-semibold bg-emerald-50 hover:bg-emerald-100 rounded-lg transition"
+              >
+                Students
+              </button>
               <button
                 type="button"
                 @click="openEditModal(c)"
@@ -804,6 +856,78 @@ const getTypeBadge = (type) => {
             </button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- MODAL: Manage Class Students -->
+    <div
+      v-if="managingStudentsClass"
+      class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 space-y-4 border border-slate-200 max-h-[90vh] overflow-y-auto">
+        <div class="flex justify-between items-center pb-2 border-b border-slate-100">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">{{ managingStudentsClass.name }} — Students</h3>
+            <p class="text-xs text-slate-500">
+              {{ managingStudentsClass.enrolled_count }} / {{ managingStudentsClass.capacity }} enrolled
+            </p>
+          </div>
+          <button @click="managingStudentsClassId = null" class="text-slate-400 hover:text-slate-600 text-lg">✕</button>
+        </div>
+
+        <form @submit.prevent="submitEnroll" class="space-y-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
+          <div class="font-bold text-slate-700">Enroll a Student</div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <select
+              v-model="enrollForm.student_id"
+              required
+              class="flex-1 px-3 py-2 border border-slate-300 rounded-xl bg-white focus:ring-emerald-500 focus:border-emerald-500"
+            >
+              <option value="" disabled>Select student...</option>
+              <option v-for="s in availableStudentsForClass" :key="s.id" :value="s.id">
+                {{ s.full_name }} ({{ s.student_code }})
+              </option>
+            </select>
+            <button
+              type="submit"
+              :disabled="enrollForm.processing || !enrollForm.student_id"
+              class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl transition shrink-0"
+            >
+              {{ enrollForm.processing ? 'Enrolling...' : '+ Enroll' }}
+            </button>
+          </div>
+          <div v-if="enrollForm.errors.student_id" class="text-rose-600 text-[11px] font-semibold">
+            {{ enrollForm.errors.student_id }}
+          </div>
+        </form>
+
+        <div class="space-y-2">
+          <div class="text-xs font-bold text-slate-700">Currently Enrolled</div>
+          <div v-if="managingStudentsClass.enrolled_students && managingStudentsClass.enrolled_students.length > 0" class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+            <div
+              v-for="s in managingStudentsClass.enrolled_students"
+              :key="s.id"
+              class="flex items-center justify-between px-3.5 py-2.5 text-xs bg-white hover:bg-slate-50"
+            >
+              <div>
+                <Link :href="route('students.show', s.id)" class="font-bold text-slate-900 hover:text-emerald-700">
+                  {{ s.full_name }}
+                </Link>
+                <div class="text-[11px] text-slate-500 font-mono">{{ s.student_code }}</div>
+              </div>
+              <button
+                type="button"
+                @click="unenrollStudent(s)"
+                class="px-2.5 py-1 text-rose-600 hover:text-rose-800 hover:bg-rose-50 font-semibold rounded-lg transition"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+          <div v-else class="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded-xl">
+            No students enrolled in this class yet.
+          </div>
+        </div>
       </div>
     </div>
 

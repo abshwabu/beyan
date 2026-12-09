@@ -13,7 +13,7 @@ class LikeStudentSearch implements StudentSearchInterface
     public function search(array $filters): LengthAwarePaginator
     {
         $query = Student::query()
-            ->with(['guardians', 'currentEnrollment', 'teachers']);
+            ->with(['guardians', 'currentEnrollment', 'classGroups', 'teachers']);
 
         $user = auth()->user();
 
@@ -29,11 +29,16 @@ class LikeStudentSearch implements StudentSearchInterface
             $query->where('status', $filters['status']);
         }
 
-        // Filter by Class Enrollment
+        // Filter by Class Enrollment (supports both ClassGroup and StudentEnrollment)
         if (! empty($filters['class'])) {
             $className = $filters['class'];
-            $query->whereHas('currentEnrollment', function ($q) use ($className) {
-                $q->where('class_name', $className);
+            $query->where(function ($q) use ($className) {
+                $q->whereHas('classGroups', function ($cg) use ($className) {
+                    $cg->where('class_groups.name', $className)
+                        ->orWhere('class_groups.id', $className);
+                })->orWhereHas('currentEnrollment', function ($ce) use ($className) {
+                    $ce->where('class_name', $className);
+                });
             });
         }
 

@@ -3,12 +3,14 @@
 namespace App\Domain\Academics\Http\Controllers;
 
 use App\Domain\Academics\Exceptions\TimetableConflictException;
+use App\Domain\Academics\Models\ClassEnrollment;
 use App\Domain\Academics\Models\ClassGroup;
 use App\Domain\Academics\Models\ClassSchedule;
 use App\Domain\Academics\Models\ClassSession;
 use App\Domain\Academics\Models\Course;
 use App\Domain\Academics\Models\Term;
 use App\Domain\Academics\Services\SessionGeneratorService;
+use App\Domain\Students\Models\Student;
 use App\Domain\Teachers\Models\Teacher;
 use App\Http\Controllers\Controller;
 use Carbon\Carbon;
@@ -16,6 +18,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -34,7 +37,7 @@ class ClassGroupController extends Controller
         $institutionId = $request->user()->institution_id;
 
         $classes = ClassGroup::where('institution_id', $institutionId)
-            ->with(['course', 'teachers', 'activeEnrollments', 'term', 'schedules'])
+            ->with(['course', 'teachers', 'activeEnrollments.student:id,full_name,student_code', 'term', 'schedules'])
             ->latest()
             ->get()
             ->map(function (ClassGroup $c) {
@@ -67,6 +70,15 @@ class ClassGroupController extends Controller
                         'end_time' => substr($s->end_time, 0, 5),
                     ]),
                     'enrolled_count' => $c->activeEnrollments->count(),
+                    'enrolled_students' => $c->activeEnrollments
+                        ->filter(fn ($e) => $e->student !== null)
+                        ->map(fn ($e) => [
+                            'id' => $e->student->id,
+                            'full_name' => $e->student->full_name,
+                            'student_code' => $e->student->student_code,
+                            'start_date' => $e->start_date?->format('Y-m-d'),
+                        ])
+                        ->values(),
                     'term' => $c->term?->name,
                 ];
             });
@@ -85,12 +97,18 @@ class ClassGroupController extends Controller
             ->latest('start_date')
             ->get(['id', 'name', 'is_current']);
 
+        $students = Student::where('institution_id', $institutionId)
+            ->where('status', 'active')
+            ->orderBy('full_name')
+            ->get(['id', 'full_name', 'student_code']);
+
         if ($request->wantsJson()) {
             return response()->json([
                 'classes' => $classes,
                 'courses' => $courses,
                 'teachers' => $teachers,
                 'terms' => $terms,
+                'students' => $students,
             ]);
         }
 
@@ -99,6 +117,7 @@ class ClassGroupController extends Controller
             'courses' => $courses,
             'teachers' => $teachers,
             'terms' => $terms,
+            'students' => $students,
         ]);
     }
 
@@ -301,5 +320,113 @@ class ClassGroupController extends Controller
 
         return redirect()->route('classes.index')
             ->with('success', "Class '{$classGroup->name}' deleted successfully.");
+    }
+
+    /**
+     * Enroll an existing student into a class group.
+     */
+    public function enrollStudent(Request $request, string $id): RedirectResponse|JsonResponse
+    {
+        $institutionId = $request->user()->institution_id;
+        $classGroup = ClassGroup::where('institution_id', $institutionId)->findOrFail($id);
+
+        $validated = $request->validate([
+            'student_id' => [
+                'required',
+                'string',
+                Rule::exists('students', 'id')->where('institution_id', $institutionId),
+            ],
+            'start_date' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $student = Student::where('institution_id', $institutionId)->findOrFail($validated['student_id']);
+
+        $alreadyEnrolled = ClassEnrollment::where('institution_id', $institutionId)
+            ->where('class_group_id', $classGroup->id)
+            ->where('student_id', $student->id)
+            ->whereNull('end_date')
+            ->where('status', 'enrolled')
+            ->exists();
+
+        if ($alreadyEnrolled) {
+            throw ValidationException::withMessages([
+                'student_id' => ["{$student->full_name} is already enrolled in {$classGroup->name}."],
+            ]);
+        }
+
+        $startDate = ! empty($validated['start_date'])
+            ? Carbon::parse($validated['start_date'])
+            : Carbon::today();
+
+        $enrollment = DB::transaction(function () use ($institutionId, $classGroup, $student, $startDate, $validated) {
+            $classEnrollment = ClassEnrollment::create([
+                'institution_id' => $institutionId,
+                'student_id' => $student->id,
+                'class_group_id' => $classGroup->id,
+                'start_date' => $startDate,
+                'end_date' => null,
+                'status' => 'enrolled',
+                'notes' => $validated['notes'] ?? 'Enrolled via class management',
+            ]);
+
+            if (! $student->currentEnrollment()->exists()) {
+                $student->enrollments()->create([
+                    'institution_id' => $institutionId,
+                    'class_name' => $classGroup->name,
+                    'start_date' => $startDate,
+                    'end_date' => null,
+                    'status' => 'current',
+                    'notes' => $validated['notes'] ?? 'Enrolled via class management',
+                ]);
+            }
+
+            return $classEnrollment;
+        });
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'message' => "{$student->full_name} enrolled in {$classGroup->name}.",
+                'enrollment' => $enrollment,
+            ], 201);
+        }
+
+        return back()->with('success', "{$student->full_name} enrolled in {$classGroup->name}.");
+    }
+
+    /**
+     * Unenroll (drop) a student from a class group while preserving enrollment history.
+     */
+    public function unenrollStudent(Request $request, string $id, string $studentId): RedirectResponse|JsonResponse
+    {
+        $institutionId = $request->user()->institution_id;
+        $classGroup = ClassGroup::where('institution_id', $institutionId)->findOrFail($id);
+        $student = Student::where('institution_id', $institutionId)->findOrFail($studentId);
+
+        DB::transaction(function () use ($institutionId, $classGroup, $student) {
+            ClassEnrollment::where('institution_id', $institutionId)
+                ->where('class_group_id', $classGroup->id)
+                ->where('student_id', $student->id)
+                ->whereNull('end_date')
+                ->where('status', 'enrolled')
+                ->update([
+                    'end_date' => Carbon::today(),
+                    'status' => 'dropped',
+                ]);
+
+            $current = $student->currentEnrollment()->first();
+            if ($current && $current->class_name === $classGroup->name) {
+                $current->update([
+                    'end_date' => Carbon::today(),
+                    'status' => 'dropped',
+                ]);
+            }
+        });
+
+        if ($request->wantsJson()) {
+            return response()->json(['message' => "{$student->full_name} removed from {$classGroup->name}."]);
+        }
+
+        return back()->with('success', "{$student->full_name} removed from {$classGroup->name}.");
     }
 }

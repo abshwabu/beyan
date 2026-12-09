@@ -7,6 +7,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  classGroups: {
+    type: Array,
+    default: () => [],
+  },
 });
 
 const page = usePage();
@@ -17,7 +21,7 @@ const form = useForm({
   gender: 'male',
   date_of_birth: '',
   admission_date: new Date().toISOString().slice(0, 10),
-  initial_class: '',
+  class_group_id: '',
   fee_plan_id: '',
   contact: {
     phone: '',
@@ -234,23 +238,24 @@ const submit = () => {
               </div>
 
               <div>
-                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                  Initial Class / Program
-                </label>
-                <div class="relative rounded-lg shadow-xs">
-                  <div class="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3">
-                    <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                    </svg>
-                  </div>
-                  <input
-                    v-model="form.initial_class"
-                    type="text"
-                    placeholder="e.g. Hifz Level 1 or Tajweed"
-                    class="block w-full rounded-lg border border-slate-300 text-sm ps-9 pe-3 py-2.5 transition-all outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
-                  />
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
+                    Initial Class / Halaqah
+                  </label>
+                  <Link :href="route('classes.index')" class="text-[11px] font-bold text-emerald-700 hover:underline">
+                    Manage Classes
+                  </Link>
                 </div>
-                <span v-if="form.errors.initial_class" class="text-xs text-rose-600 mt-1 block">{{ form.errors.initial_class }}</span>
+                <select
+                  v-model="form.class_group_id"
+                  class="block w-full rounded-lg border border-slate-300 text-sm px-3 py-2.5 bg-white transition-all outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                >
+                  <option value="">Unassigned (assign later)</option>
+                  <option v-for="cg in classGroups" :key="cg.id" :value="cg.id">
+                    {{ cg.name }}{{ cg.course?.name ? ` — ${cg.course.name}` : '' }}
+                  </option>
+                </select>
+                <span v-if="form.errors.class_group_id" class="text-xs text-rose-600 mt-1 block">{{ form.errors.class_group_id }}</span>
               </div>
             </div>
 

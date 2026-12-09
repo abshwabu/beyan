@@ -2,6 +2,8 @@
 
 namespace App\Domain\Students\Http\Controllers;
 
+use App\Domain\Academics\Models\ClassGroup;
+use App\Domain\Academics\Services\TimetableConflictService;
 use App\Domain\Finance\Actions\GenerateInvoiceAction;
 use App\Domain\Finance\Models\FeePlan;
 use App\Domain\Platform\Services\PlanLimitService;
@@ -56,6 +58,7 @@ class StudentController extends Controller
 
         return Inertia::render('Students/Create', [
             'feePlans' => $this->activeFeePlans($request->user()->institution_id),
+            'classGroups' => $this->activeClassGroups($request->user()->institution_id),
         ]);
     }
 
@@ -81,6 +84,11 @@ class StudentController extends Controller
             'contact.phone' => ['nullable', 'string'],
             'contact.email' => ['nullable', 'email'],
             'contact.address' => ['nullable', 'string'],
+            'class_group_id' => [
+                'nullable',
+                'string',
+                Rule::exists('class_groups', 'id')->where('institution_id', $request->user()->institution_id),
+            ],
             'initial_class' => ['nullable', 'string'],
             'fee_plan_id' => [
                 'nullable',
@@ -115,6 +123,8 @@ class StudentController extends Controller
             'guardians',
             'currentEnrollment',
             'enrollments',
+            'classGroups',
+            'classEnrollments.classGroup',
             'statusHistories.changedBy',
             'documents.uploadedBy',
             'teachers',
@@ -130,6 +140,7 @@ class StudentController extends Controller
         return Inertia::render('Students/Show', [
             'student' => $student,
             'feePlans' => $this->activeFeePlans($student->institution_id),
+            'classGroups' => $this->activeClassGroups($student->institution_id),
         ]);
     }
 
@@ -248,15 +259,44 @@ class StudentController extends Controller
         Gate::authorize('update', $student);
 
         $validated = $request->validate([
-            'class_name' => ['required', 'string', 'max:255'],
+            'class_group_id' => [
+                'required_without:class_name',
+                'nullable',
+                'string',
+                Rule::exists('class_groups', 'id')->where('institution_id', $student->institution_id),
+            ],
+            'class_name' => ['required_without:class_group_id', 'nullable', 'string', 'max:255'],
             'transfer_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
+        $classGroup = null;
+        if (! empty($validated['class_group_id'])) {
+            $classGroup = ClassGroup::where('institution_id', $student->institution_id)
+                ->findOrFail($validated['class_group_id']);
+        } elseif (! empty($validated['class_name'])) {
+            $classGroup = ClassGroup::where('institution_id', $student->institution_id)
+                ->where('name', $validated['class_name'])
+                ->first();
+        }
+
+        $targetClassName = $classGroup?->name ?? $validated['class_name'];
+        $transferDate = $validated['transfer_date'] ?? null;
+        $notes = $validated['notes'] ?? null;
+
+        if ($classGroup) {
+            app(TimetableConflictService::class)->transferStudent(
+                $student,
+                $classGroup,
+                $transferDate,
+                $notes
+            );
+        }
+
         $enrollment = $student->transferClass(
-            $validated['class_name'],
-            $validated['transfer_date'] ?? null,
-            $validated['notes'] ?? null
+            $targetClassName,
+            $transferDate,
+            $notes
         );
 
         if ($request->wantsJson()) {
@@ -266,7 +306,7 @@ class StudentController extends Controller
             ]);
         }
 
-        return back()->with('success', "Student transferred to {$validated['class_name']}.");
+        return back()->with('success', "Student transferred to {$targetClassName}.");
     }
 
     /**
@@ -369,5 +409,23 @@ class StudentController extends Controller
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'code', 'period_type', 'amount', 'currency']);
+    }
+
+    /**
+     * Active class groups for the given institution.
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, ClassGroup>
+     */
+    protected function activeClassGroups(?string $institutionId)
+    {
+        if (! $institutionId) {
+            return collect();
+        }
+
+        return ClassGroup::where('institution_id', $institutionId)
+            ->where('status', 'active')
+            ->with('course:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'course_id', 'capacity', 'type']);
     }
 }

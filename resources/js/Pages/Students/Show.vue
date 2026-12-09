@@ -11,6 +11,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  classGroups: {
+    type: Array,
+    default: () => [],
+  },
 });
 
 const showStatusModal = ref(false);
@@ -42,7 +46,7 @@ const statusForm = useForm({
 });
 
 const transferForm = useForm({
-  class_name: '',
+  class_group_id: props.student.class_groups?.[0]?.id || '',
   transfer_date: new Date().toISOString().slice(0, 10),
   notes: '',
 });
@@ -189,7 +193,7 @@ const getStatusBadgeClass = (s) => {
               </div>
               <div class="pt-2 flex justify-between">
                 <dt class="text-slate-500 font-medium">Current Class</dt>
-                <dd class="font-bold text-emerald-700">{{ student.current_enrollment?.class_name || 'Unassigned' }}</dd>
+                <dd class="font-bold text-emerald-700">{{ student.class_groups?.[0]?.name || student.current_enrollment?.class_name || 'Unassigned' }}</dd>
               </div>
               <div class="pt-2 flex justify-between items-center gap-2">
                 <dt class="text-slate-500 font-medium">Tuition Fee Plan</dt>
@@ -260,22 +264,26 @@ const getStatusBadgeClass = (s) => {
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
-                  <tr v-for="enr in student.enrollments" :key="enr.id" class="hover:bg-slate-50/60 transition-colors">
-                    <td class="py-3 px-3 font-bold text-slate-900">{{ enr.class_name }}</td>
+                  <tr
+                    v-for="enr in (student.class_enrollments && student.class_enrollments.length > 0 ? student.class_enrollments : student.enrollments)"
+                    :key="enr.id"
+                    class="hover:bg-slate-50/60 transition-colors"
+                  >
+                    <td class="py-3 px-3 font-bold text-slate-900">{{ enr.class_group?.name || enr.class_name }}</td>
                     <td class="py-3 px-3 text-slate-600 font-medium">{{ enr.start_date }}</td>
                     <td class="py-3 px-3 text-slate-600 font-medium">{{ enr.end_date || 'Present' }}</td>
                     <td class="py-3 px-3 text-right">
                       <span
                         :class="[
                           'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase',
-                          enr.status === 'current' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                          enr.status === 'current' || enr.status === 'enrolled' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
                         ]"
                       >
                         {{ enr.status }}
                       </span>
                     </td>
                   </tr>
-                  <tr v-if="!student.enrollments || student.enrollments.length === 0">
+                  <tr v-if="(!student.class_enrollments || student.class_enrollments.length === 0) && (!student.enrollments || student.enrollments.length === 0)">
                     <td colspan="4" class="py-6 text-center text-slate-400 italic">No enrollment history records found.</td>
                   </tr>
                 </tbody>
@@ -391,8 +399,21 @@ const getStatusBadgeClass = (s) => {
         <h3 class="text-base font-bold text-slate-900">Transfer Student Class</h3>
         <form @submit.prevent="submitTransfer" class="space-y-4">
           <div>
-            <label class="block text-xs font-bold text-slate-700">New Class Name *</label>
-            <input v-model="transferForm.class_name" required type="text" placeholder="e.g. Hifz Level 2" class="mt-1 block w-full rounded-xl border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500" />
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-bold text-slate-700">New Class Group *</label>
+              <Link :href="route('classes.index')" class="text-[11px] font-bold text-emerald-700 hover:underline">Manage Classes</Link>
+            </div>
+            <select
+              v-model="transferForm.class_group_id"
+              required
+              class="mt-1 block w-full rounded-xl border-slate-300 text-sm bg-white focus:border-emerald-500 focus:ring-emerald-500"
+            >
+              <option value="" disabled>Select a class group...</option>
+              <option v-for="cg in classGroups" :key="cg.id" :value="cg.id">
+                {{ cg.name }}{{ cg.course?.name ? ` — ${cg.course.name}` : '' }}
+              </option>
+            </select>
+            <span v-if="transferForm.errors.class_group_id" class="text-xs text-rose-600 mt-1 block">{{ transferForm.errors.class_group_id }}</span>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700">Transfer Effective Date</label>

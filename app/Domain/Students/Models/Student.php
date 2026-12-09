@@ -2,6 +2,7 @@
 
 namespace App\Domain\Students\Models;
 
+use App\Domain\Academics\Models\ClassEnrollment;
 use App\Domain\Academics\Models\ClassGroup;
 use App\Domain\Attendance\Models\AttendanceRecord;
 use App\Domain\Auth\Models\User;
@@ -134,6 +135,11 @@ class Student extends Model
         return $this->hasOne(StudentEnrollment::class, 'student_id')
             ->whereNull('end_date')
             ->where('status', 'current');
+    }
+
+    public function classEnrollments(): HasMany
+    {
+        return $this->hasMany(ClassEnrollment::class, 'student_id')->orderBy('start_date', 'desc');
     }
 
     public function classGroups(): BelongsToMany

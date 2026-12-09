@@ -2,6 +2,8 @@
 
 namespace App\Domain\Students\Actions;
 
+use App\Domain\Academics\Models\ClassEnrollment;
+use App\Domain\Academics\Models\ClassGroup;
 use App\Domain\Auth\Models\User;
 use App\Domain\Finance\Actions\GenerateInvoiceAction;
 use App\Domain\Institution\Models\Institution;
@@ -34,6 +36,7 @@ class RegisterStudentAction
      *     date_of_birth?: ?string,
      *     contact?: ?array,
      *     admission_date?: ?string,
+     *     class_group_id?: ?string,
      *     initial_class?: ?string,
      *     guardians?: ?array<array{
      *         full_name: string,
@@ -83,10 +86,36 @@ class RegisterStudentAction
             ]);
 
             // Initial Class Enrollment
-            if (! empty($data['initial_class'])) {
+            $classGroup = null;
+            if (! empty($data['class_group_id'])) {
+                $classGroup = ClassGroup::withoutInstitutionScope()
+                    ->where('institution_id', $institution->id)
+                    ->findOrFail($data['class_group_id']);
+            } elseif (! empty($data['initial_class'])) {
+                $classGroup = ClassGroup::withoutInstitutionScope()
+                    ->where('institution_id', $institution->id)
+                    ->where('name', $data['initial_class'])
+                    ->first();
+            }
+
+            $className = $classGroup?->name ?? ($data['initial_class'] ?? null);
+
+            if ($classGroup) {
+                ClassEnrollment::withoutInstitutionScope()->create([
+                    'institution_id' => $institution->id,
+                    'student_id' => $student->id,
+                    'class_group_id' => $classGroup->id,
+                    'start_date' => $admissionDate,
+                    'end_date' => null,
+                    'status' => 'enrolled',
+                    'notes' => 'Initial admission enrollment',
+                ]);
+            }
+
+            if (! empty($className)) {
                 $student->enrollments()->create([
                     'institution_id' => $institution->id,
-                    'class_name' => $data['initial_class'],
+                    'class_name' => $className,
                     'start_date' => $admissionDate,
                     'end_date' => null,
                     'status' => 'current',
@@ -162,7 +191,7 @@ class RegisterStudentAction
                 app(GenerateInvoiceAction::class)->ensureForStudent($student);
             }
 
-            return $student->load(['guardians', 'currentEnrollment', 'enrollments', 'feePlan']);
+            return $student->load(['guardians', 'currentEnrollment', 'enrollments', 'classGroups', 'classEnrollments.classGroup', 'feePlan']);
         });
     }
 }
