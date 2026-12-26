@@ -8,6 +8,8 @@ use App\Http\Controllers\Controller;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -18,7 +20,8 @@ class PlatformSubscriptionController extends Controller
      */
     public function index(Request $request): Response
     {
-        $query = Subscription::with(['institution', 'plan']);
+        $query = Subscription::with(['institution', 'plan'])
+            ->whereHas('institution');
 
         if ($status = $request->query('status')) {
             $query->where('status', $status);
@@ -33,7 +36,7 @@ class PlatformSubscriptionController extends Controller
         }
 
         $subscriptions = $query->latest()->paginate(15)->withQueryString();
-        $plans = Plan::all();
+        $plans = Plan::orderBy('sort_order')->get();
 
         return Inertia::render('Platform/Subscriptions/Index', [
             'subscriptions' => $subscriptions,
@@ -43,7 +46,7 @@ class PlatformSubscriptionController extends Controller
     }
 
     /**
-     * Extend subscription by X days.
+     * Extend subscription by X days atomically while preserving trial status for trial accounts.
      */
     public function extend(Request $request, string $id): RedirectResponse
     {
@@ -60,21 +63,32 @@ class PlatformSubscriptionController extends Controller
 
         $newEndsAt = $baseDate->copy()->addDays($days);
 
-        $subscription->update([
-            'ends_at' => $newEndsAt,
-            'status' => 'active',
-        ]);
+        DB::transaction(function () use ($subscription, $newEndsAt, $days) {
+            $institution = $subscription->institution;
+            $nextStatus = ($subscription->status === 'trial' || $institution?->subscription_plan === 'trial')
+                ? 'trial'
+                : 'active';
 
-        if ($institution = $subscription->institution) {
-            $institution->update([
-                'subscription_ends_at' => $newEndsAt,
-                'status' => ($institution->status === 'suspended') ? 'active' : $institution->status,
+            $subscription->update([
+                'ends_at' => $newEndsAt,
+                'trial_ends_at' => $nextStatus === 'trial' ? $newEndsAt : $subscription->trial_ends_at,
+                'status' => $nextStatus,
+                'reminder_history' => [],
             ]);
-            $institution->recordAudit('subscription_extended', null, [
-                'days' => $days,
-                'ends_at' => $newEndsAt->toIso8601String(),
-            ]);
-        }
+
+            if ($institution) {
+                $institution->update([
+                    'subscription_ends_at' => $newEndsAt,
+                    'status' => ($institution->status === 'suspended') ? 'active' : $institution->status,
+                ]);
+                $institution->recordAudit('subscription_extended', null, [
+                    'days' => $days,
+                    'ends_at' => $newEndsAt->toIso8601String(),
+                ]);
+            }
+        });
+
+        Cache::forget('platform_dashboard_stats');
 
         return back()->with('success', "Subscription extended by {$days} days.");
     }

@@ -47,7 +47,7 @@ const submit = () => {
 
 <template>
   <PlatformLayout :title="`Edit ${plan.name}`">
-    <div class="max-w-3xl mx-auto space-y-6" dir="ltr">
+    <div class="max-w-3xl mx-auto space-y-6">
       <!-- Breadcrumbs & Header -->
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>

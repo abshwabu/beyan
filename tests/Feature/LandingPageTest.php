@@ -88,7 +88,7 @@ class LandingPageTest extends TestCase
 
         $response = $this->actingAs($superAdmin)->get('/');
 
-        $response->assertRedirect(route('platform.institutions.index'));
+        $response->assertRedirect(route('platform.overview'));
     }
 
     public function test_locale_switcher_changes_language_and_direction(): void

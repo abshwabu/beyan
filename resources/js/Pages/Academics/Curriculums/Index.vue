@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 
 const props = defineProps({
@@ -67,12 +67,20 @@ const filteredCurriculums = computed(() => {
   if (selectedCourseFilter.value === 'all') return props.curriculums;
   return props.curriculums.filter((c) => c.course_id === selectedCourseFilter.value);
 });
+
+watch(selectedCourseFilter, (val) => {
+  router.get(
+    route('curriculums.index'),
+    { course_id: val === 'all' ? undefined : val },
+    { preserveState: true, preserveScroll: true, replace: true }
+  );
+});
 </script>
 
 <template>
   <Head title="Course Curriculums - Beyan" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-6xl mx-auto space-y-6">
       <!-- Flash Messages -->
       <div v-if="page.props.flash?.success" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">

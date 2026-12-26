@@ -1,9 +1,11 @@
 <script setup>
 import { computed } from 'vue';
 import { Head, Link, usePage } from '@inertiajs/vue3';
+import LanguageSwitcher from '@/Components/LanguageSwitcher.vue';
 
 const page = usePage();
 const user = computed(() => page.props.auth?.user);
+const isSuperAdmin = computed(() => user.value?.role === 'platform_super_admin');
 const flash = computed(() => page.props.flash || {});
 
 defineProps({
@@ -51,8 +53,9 @@ const isCurrent = (path) => {
                         </span>
                     </div>
 
-                    <!-- Right: User & Exit -->
-                    <div class="flex items-center gap-4 text-xs">
+                    <!-- Right: Language, User & Exit -->
+                    <div class="flex items-center gap-3 text-xs">
+                        <LanguageSwitcher :dark="true" :compact="true" />
                         <span class="text-slate-300 font-medium hidden sm:inline">{{ user?.name }} ({{ user?.email }})</span>
                         <Link
                             href="/logout"
@@ -125,6 +128,7 @@ const isCurrent = (path) => {
                         System Health
                     </Link>
                     <Link
+                        v-if="isSuperAdmin"
                         href="/platform/settings"
                         class="px-3 py-1.5 rounded-md whitespace-nowrap transition"
                         :class="isCurrent('/platform/settings') ? 'bg-rose-600 text-white font-bold' : 'text-slate-300 hover:text-white hover:bg-slate-800'"
@@ -132,6 +136,7 @@ const isCurrent = (path) => {
                         Settings
                     </Link>
                     <Link
+                        v-if="isSuperAdmin"
                         href="/platform/staff"
                         class="px-3 py-1.5 rounded-md whitespace-nowrap transition"
                         :class="isCurrent('/platform/staff') ? 'bg-rose-600 text-white font-bold' : 'text-slate-300 hover:text-white hover:bg-slate-800'"

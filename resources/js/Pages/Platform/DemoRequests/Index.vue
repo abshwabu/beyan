@@ -1,12 +1,16 @@
 <script setup>
-import { ref } from 'vue';
-import { router, Link } from '@inertiajs/vue3';
+import { ref, computed } from 'vue';
+import { router, Link, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/Layouts/PlatformLayout.vue';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
     demoRequests: Object,
     filters: Object,
 });
+
+const page = usePage();
+const isSuperAdmin = computed(() => page.props.auth?.user?.role === 'platform_super_admin');
 
 const status = ref(props.filters?.status || '');
 
@@ -81,8 +85,9 @@ const saveNotes = (lead) => {
                             <td class="px-4 py-3.5">
                                 <select
                                     v-model="lead.status"
+                                    :disabled="!isSuperAdmin"
                                     @change="updateStatus(lead, lead.status)"
-                                    class="text-[11px] font-bold px-2 py-1 rounded-lg border border-slate-300"
+                                    class="text-[11px] font-bold px-2 py-1 rounded-lg border border-slate-300 disabled:opacity-60"
                                     :class="{
                                         'bg-amber-50 text-amber-800': lead.status === 'new',
                                         'bg-blue-50 text-blue-800': lead.status === 'contacted',
@@ -97,15 +102,17 @@ const saveNotes = (lead) => {
                             <td class="px-4 py-3.5">
                                 <input
                                     v-model="lead.notes"
+                                    :disabled="!isSuperAdmin"
                                     @blur="saveNotes(lead)"
                                     @keyup.enter="saveNotes(lead)"
                                     type="text"
                                     placeholder="Add notes..."
-                                    class="w-full px-2 py-1 text-xs border border-slate-200 rounded-lg"
+                                    class="w-full px-2 py-1 text-xs border border-slate-200 rounded-lg disabled:bg-slate-50"
                                 />
                             </td>
                             <td class="px-5 py-3.5 text-end">
                                 <Link
+                                    v-if="isSuperAdmin"
                                     :href="`/platform/demo-requests/${lead.id}/convert`"
                                     class="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg whitespace-nowrap shadow-sm"
                                 >
@@ -113,9 +120,15 @@ const saveNotes = (lead) => {
                                 </Link>
                             </td>
                         </tr>
+                        <tr v-if="!demoRequests.data?.length">
+                            <td colspan="6" class="px-5 py-10 text-center text-slate-400">
+                                No demo requests found.
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
+            <Pagination :links="demoRequests.links" :from="demoRequests.from" :to="demoRequests.to" :total="demoRequests.total" />
         </div>
     </PlatformLayout>
 </template>

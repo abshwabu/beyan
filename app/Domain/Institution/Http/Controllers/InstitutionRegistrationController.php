@@ -19,9 +19,10 @@ class InstitutionRegistrationController extends Controller
     /**
      * Show the registration form.
      */
-    public function create(): Response
+    public function create(Request $request): Response
     {
         return Inertia::render('Auth/RegisterInstitution', [
+            'selectedPlan' => $request->query('plan'),
             'modes' => ['online', 'physical', 'hybrid'],
             'locales' => [
                 'en' => 'English',
@@ -44,6 +45,10 @@ class InstitutionRegistrationController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        $request->merge([
+            'owner_email' => strtolower(trim((string) $request->input('owner_email'))),
+        ]);
+
         $validated = $request->validate([
             'institution_name' => ['required', 'string', 'max:255'],
             'institution_slug' => ['nullable', 'string', 'max:255', 'alpha_dash', 'unique:institutions,slug'],
@@ -51,17 +56,25 @@ class InstitutionRegistrationController extends Controller
             'timezone' => ['nullable', 'string', 'timezone:all'],
             'currency' => ['nullable', 'string', 'max:10'],
             'locale' => ['nullable', 'in:en,am,om,ar'],
+            'plan' => ['nullable', 'string', 'max:50'],
             'phone' => ['nullable', 'string', 'max:50'],
             'email' => ['nullable', 'email', 'max:255'],
             'address' => ['nullable', 'string', 'max:500'],
             'owner_name' => ['required', 'string', 'max:255'],
-            'owner_email' => ['required', 'email', 'max:255'],
+            'owner_email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'owner_password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
+
+        $validated['force_trial'] = true;
 
         $result = $this->registerInstitutionAction->execute($validated);
 
         Auth::login($result['user']);
+        $request->session()->regenerate();
+
+        if (! empty($result['institution']->locale)) {
+            $request->session()->put('locale', $result['institution']->locale);
+        }
 
         return redirect()->route('dashboard')->with('success', 'Institution workspace registered successfully!');
     }

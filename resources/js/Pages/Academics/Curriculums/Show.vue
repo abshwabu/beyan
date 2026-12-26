@@ -40,7 +40,7 @@ const removePart = (partId, title) => {
 <template>
   <Head :title="`${curriculum.title} - Curriculum Parts`" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-5xl mx-auto space-y-6">
       <div v-if="page.props.flash?.success" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
         ✓ {{ page.props.flash.success }}
@@ -162,7 +162,7 @@ const removePart = (partId, title) => {
               <span class="text-slate-600"> — {{ log.part ? `Part ${log.part.sort_order}: ${log.part.title}` : 'General Note' }}</span>
               <div v-if="log.custom_comment" class="text-slate-500 italic mt-0.5">"{{ log.custom_comment }}"</div>
             </div>
-            <div class="text-right flex-shrink-0">
+            <div class="text-end flex-shrink-0">
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800">
                 {{ log.status?.replace('_', ' ') }}
               </span>

@@ -15,9 +15,11 @@ use App\Domain\Students\Models\StudentDocument;
 use App\Domain\Students\Search\StudentSearchInterface;
 use App\Http\Controllers\Controller;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -132,6 +134,7 @@ class StudentController extends Controller
             'documents.uploadedBy',
             'teachers',
             'feePlan',
+            'discounts.feePlan',
         ])->findOrFail($id);
 
         Gate::authorize('view', $student);
@@ -236,6 +239,13 @@ class StudentController extends Controller
             'effective_date' => ['nullable', 'date'],
         ]);
 
+        // Prevent bypassing plan student limit by deactivating and reactivating students
+        $wasCounted = in_array($student->status, ['active', 'suspended'], true);
+        $willBeCounted = in_array($validated['status'], ['active', 'suspended'], true);
+        if (! $wasCounted && $willBeCounted && ($institution = $request->user()?->institution)) {
+            app(PlanLimitService::class)->ensureCanAddStudent($institution);
+        }
+
         $history = $student->changeStatus(
             $validated['status'],
             $validated['reason'],
@@ -288,20 +298,22 @@ class StudentController extends Controller
         $transferDate = $validated['transfer_date'] ?? null;
         $notes = $validated['notes'] ?? null;
 
-        if ($classGroup) {
-            app(TimetableConflictService::class)->transferStudent(
-                $student,
-                $classGroup,
+        $enrollment = DB::transaction(function () use ($classGroup, $student, $targetClassName, $transferDate, $notes) {
+            if ($classGroup) {
+                app(TimetableConflictService::class)->transferStudent(
+                    $student,
+                    $classGroup,
+                    $transferDate,
+                    $notes
+                );
+            }
+
+            return $student->transferClass(
+                $targetClassName,
                 $transferDate,
                 $notes
             );
-        }
-
-        $enrollment = $student->transferClass(
-            $targetClassName,
-            $transferDate,
-            $notes
-        );
+        });
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -328,7 +340,8 @@ class StudentController extends Controller
         ]);
 
         $file = $request->file('document');
-        $fileName = $file->getClientOriginalName();
+        $rawName = basename((string) $file->getClientOriginalName());
+        $fileName = preg_replace('/[\/\\\\"%]+/', '_', $rawName) ?: 'document';
         $title = $request->input('title') ?: pathinfo($fileName, PATHINFO_FILENAME);
 
         // Private storage on tenant-scoped path
@@ -370,7 +383,9 @@ class StudentController extends Controller
             abort(404, 'File not found on storage.');
         }
 
-        return Storage::disk('local')->download($document->file_path, $document->file_name);
+        $safeDownloadName = preg_replace('/[\/\\\\"%]+/', '_', basename((string) $document->file_name)) ?: 'document';
+
+        return Storage::disk('local')->download($document->file_path, $safeDownloadName);
     }
 
     /**
@@ -401,7 +416,7 @@ class StudentController extends Controller
     /**
      * Active fee plans for the given institution.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, FeePlan>
+     * @return Collection<int, FeePlan>
      */
     protected function activeFeePlans(?string $institutionId)
     {
@@ -418,7 +433,7 @@ class StudentController extends Controller
     /**
      * Active class groups for the given institution.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, ClassGroup>
+     * @return Collection<int, ClassGroup>
      */
     protected function activeClassGroups(?string $institutionId)
     {
@@ -440,7 +455,7 @@ class StudentController extends Controller
      */
     protected function studentAttendanceSummary(Student $student): array
     {
-        $stats = app(AttendanceAnalyticsService::class)->computeStudentPercentage($student->id);
+        $stats = app(AttendanceAnalyticsService::class)->computeStudentPercentage($student->id, null, null, $student->institution_id);
         $attended = $stats['present_count'] + $stats['late_count'];
 
         $startDate = Carbon::today()->subWeeks(25)->startOfWeek(Carbon::SUNDAY);

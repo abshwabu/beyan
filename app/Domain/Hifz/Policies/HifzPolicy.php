@@ -67,7 +67,7 @@ class HifzPolicy
             return false;
         }
 
-        if ($student && $user->isTeacher()) {
+        if ($student && $user->isTeacher() && ! $user->can('hifz:view')) {
             return $student->isAssignedToTeacher($user);
         }
 
@@ -87,7 +87,7 @@ class HifzPolicy
             return false;
         }
 
-        if ($student && $user->isTeacher()) {
+        if ($student && $user->isTeacher() && ! $user->can('hifz:view')) {
             return $student->isAssignedToTeacher($user);
         }
 
@@ -107,7 +107,7 @@ class HifzPolicy
             return false;
         }
 
-        if ($student && $user->isTeacher()) {
+        if ($student && $user->isTeacher() && ! $user->can('hifz:view')) {
             return $student->isAssignedToTeacher($user);
         }
 

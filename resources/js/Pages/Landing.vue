@@ -811,7 +811,7 @@ const jsonLd = computed(() => ({
                         :class="plan.badge ? 'border-2 border-emerald-600 shadow-xl ring-4 ring-emerald-500/10' : 'border-slate-200 shadow-sm hover:shadow-md'"
                     >
                         <!-- Badge -->
-                        <div v-if="plan.badge" class="absolute -top-3.5 start-1/2 -translate-x-1/2 bg-emerald-600 text-white text-[11px] font-extrabold uppercase px-3 py-1 rounded-full shadow-sm tracking-wider">
+                        <div v-if="plan.badge" class="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-emerald-600 text-white text-[11px] font-extrabold uppercase px-3 py-1 rounded-full shadow-sm tracking-wider whitespace-nowrap">
                             {{ plan.badge }}
                         </div>
 
@@ -819,7 +819,9 @@ const jsonLd = computed(() => ({
                             <div class="mb-6">
                                 <h3 class="text-2xl font-black text-slate-900 mb-1">{{ plan.name }}</h3>
                                 <p class="text-xs text-slate-500 font-medium">
-                                    {{ plan.student_limit ? `Up to ${plan.student_limit} active students` : 'Unlimited active students' }}
+                                    {{ plan.student_limit
+                                        ? (content.pricing?.students_up_to || 'Up to :count active students').replace(':count', plan.student_limit)
+                                        : (content.pricing?.students_unlimited || 'Unlimited active students') }}
                                 </p>
                             </div>
 
@@ -827,14 +829,16 @@ const jsonLd = computed(() => ({
                             <div class="mb-6 pb-6 border-b border-slate-100">
                                 <div class="flex items-baseline gap-2">
                                     <span class="text-4xl font-black text-slate-900">
-                                        {{ (billingCycle === 'yearly' ? plan.yearly_price_major / 12 : plan.monthly_price_major).toLocaleString() }}
+                                        {{ (billingCycle === 'yearly' ? plan.yearly_price_major / 12 : plan.monthly_price_major).toLocaleString(locale) }}
                                     </span>
                                     <span class="text-sm font-bold text-slate-500">
-                                        {{ plan.currency }} / mo
+                                        {{ plan.currency }} {{ content.pricing?.per_month || '/ mo' }}
                                     </span>
                                 </div>
                                 <div class="text-xs text-slate-400 mt-1">
-                                    {{ billingCycle === 'yearly' ? `Billed annually (${plan.yearly_price_major.toLocaleString()} ${plan.currency}/yr)` : 'Billed month-to-month' }}
+                                    {{ billingCycle === 'yearly'
+                                        ? `${content.pricing?.billed_annually || 'Billed annually'} (${plan.yearly_price_major.toLocaleString(locale)} ${plan.currency}${content.pricing?.per_year || '/yr'})`
+                                        : (content.pricing?.monthly || 'Monthly') }}
                                 </div>
                             </div>
 

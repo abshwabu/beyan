@@ -1,5 +1,6 @@
 <script setup>
 import { Head, Link } from '@inertiajs/vue3';
+import LanguageSwitcher from '@/Components/LanguageSwitcher.vue';
 
 defineProps({
     appName: {
@@ -19,9 +20,12 @@ defineProps({
                     <span class="inline-block w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold">ب</span>
                     <span>Beyan</span>
                 </Link>
-                <Link href="/" class="text-sm font-medium text-emerald-700 hover:text-emerald-800">
-                    &larr; Back to Home
-                </Link>
+                <div class="flex items-center gap-3">
+                    <LanguageSwitcher />
+                    <Link href="/" class="text-sm font-medium text-emerald-700 hover:text-emerald-800">
+                        &larr; Back to Home
+                    </Link>
+                </div>
             </div>
         </header>
 

@@ -16,8 +16,9 @@ class SendPaymentReminderAction
     {
         $student = $invoice->student;
         $primaryGuardian = $student?->primaryGuardian();
-        $recipientPhone = $primaryGuardian?->phone ?: $student?->phone;
-        $recipientEmail = $primaryGuardian?->email ?: $student?->email;
+        $contact = is_array($student?->contact) ? $student->contact : [];
+        $recipientPhone = $primaryGuardian?->phone ?: ($contact['phone'] ?? null);
+        $recipientEmail = $primaryGuardian?->email ?: ($contact['email'] ?? null);
 
         // Update reminder timestamp on invoice
         $invoice->update([

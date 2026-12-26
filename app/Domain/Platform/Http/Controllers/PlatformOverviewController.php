@@ -25,46 +25,78 @@ class PlatformOverviewController extends Controller
      */
     public function index(Request $request): Response|JsonResponse
     {
-        // 1. Cached heavy aggregate statistics (cached for 60 seconds)
+        // 1. Cached heavy aggregate statistics (cached for 60 seconds, invalidated on mutations)
         $stats = Cache::remember('platform_dashboard_stats', 60, function () {
             $now = Carbon::now();
 
-            // Total institutions by status
-            $statusCounts = Institution::groupBy('status')
-                ->selectRaw('status, count(*) as count')
-                ->pluck('count', 'status')
-                ->toArray();
+            // Active non-deleted institution IDs
+            $activeInstSubquery = Institution::select('id');
+
+            $trialCount = Institution::where('status', 'active')
+                ->where('subscription_plan', 'trial')
+                ->count();
+
+            $activePaidCount = Institution::where('status', 'active')
+                ->where(function ($q) {
+                    $q->whereNull('subscription_plan')
+                        ->orWhere('subscription_plan', '!=', 'trial');
+                })
+                ->count();
 
             $statuses = [
-                'trial' => Institution::where('subscription_plan', 'trial')->count(),
-                'active' => $statusCounts['active'] ?? 0,
-                'suspended' => $statusCounts['suspended'] ?? 0,
-                'inactive' => $statusCounts['inactive'] ?? 0,
-                'expired' => Subscription::where('status', 'expired')->count(),
+                'trial' => $trialCount,
+                'active' => $activePaidCount,
+                'suspended' => Institution::where('status', 'suspended')->count(),
+                'inactive' => Institution::where('status', 'inactive')->count(),
+                'expired' => Subscription::whereHas('institution')->where('status', 'expired')->count(),
             ];
 
             // New institutions this month
             $newThisMonth = Institution::where('created_at', '>=', $now->copy()->startOfMonth())->count();
 
-            // Global platform aggregate counts (strictly anonymous totals)
-            $totalStudents = Student::withoutInstitutionScope()->count();
-            $totalTeachers = Teacher::withoutInstitutionScope()->count();
+            // Global platform aggregate counts (excluding soft-deleted institutions)
+            $totalStudents = Student::withoutInstitutionScope()
+                ->whereIn('institution_id', $activeInstSubquery)
+                ->count();
+            $totalTeachers = Teacher::withoutInstitutionScope()
+                ->whereIn('institution_id', $activeInstSubquery)
+                ->count();
 
-            // Monthly Recurring Revenue (MRR) estimate in ETB major units
-            // Calculated from active subscriptions or institutions
-            $activePlanCounts = Institution::where('status', 'active')
+            // Monthly Recurring Revenue (MRR) estimate: yearly subscribers amortized by / 12
+            $plans = Plan::all()->keyBy('id');
+            $plansBySlug = $plans->keyBy('slug');
+
+            $activeSubs = Subscription::whereHas('institution', fn ($q) => $q->where('status', 'active'))
+                ->where('status', 'active')
+                ->get(['institution_id', 'plan_id', 'billing_cycle']);
+
+            $mrr = 0.0;
+            $countedInstitutions = [];
+
+            foreach ($activeSubs as $sub) {
+                if (isset($countedInstitutions[$sub->institution_id])) {
+                    continue;
+                }
+                $plan = $sub->plan_id ? ($plans[$sub->plan_id] ?? null) : null;
+                if ($plan) {
+                    $monthlyContribution = $sub->billing_cycle === 'yearly'
+                        ? ($plan->yearly_price_major / 12)
+                        : $plan->monthly_price_major;
+                    $mrr += $monthlyContribution;
+                    $countedInstitutions[$sub->institution_id] = true;
+                }
+            }
+
+            // Fallback for legacy active institutions without a Subscription row
+            $legacyInstitutions = Institution::where('status', 'active')
                 ->whereNotNull('subscription_plan')
-                ->groupBy('subscription_plan')
-                ->selectRaw('subscription_plan, count(*) as count')
-                ->pluck('count', 'subscription_plan')
-                ->toArray();
+                ->where('subscription_plan', '!=', 'trial')
+                ->whereNotIn('id', array_keys($countedInstitutions))
+                ->get(['subscription_plan']);
 
-            $plans = Plan::all()->keyBy('slug');
-            $mrr = 0;
-
-            foreach ($activePlanCounts as $slug => $count) {
-                if (isset($plans[$slug])) {
-                    $mrr += ($plans[$slug]->monthly_price_major * $count);
+            foreach ($legacyInstitutions as $inst) {
+                if (isset($plansBySlug[$inst->subscription_plan])) {
+                    $mrr += $plansBySlug[$inst->subscription_plan]->monthly_price_major;
                 }
             }
 
@@ -73,8 +105,10 @@ class PlatformOverviewController extends Controller
                 ->whereBetween('subscription_ends_at', [$now, $now->copy()->addDays(7)])
                 ->count();
 
-            // Overdue subscriptions
-            $overdueSubscriptions = Subscription::whereIn('status', ['grace_period', 'expired'])->count();
+            // Overdue subscriptions (non-deleted institutions only)
+            $overdueSubscriptions = Subscription::whereHas('institution')
+                ->whereIn('status', ['grace_period', 'expired'])
+                ->count();
 
             return [
                 'total_institutions' => Institution::count(),

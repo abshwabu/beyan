@@ -3,15 +3,20 @@
 namespace App\Domain\Platform\Actions;
 
 use App\Domain\Institution\Models\Institution;
+use App\Domain\Platform\Mail\SubscriptionExpiryReminderMail;
+use App\Domain\Platform\Models\PlatformSetting;
 use App\Domain\Platform\Models\Subscription;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 
 class ProcessSubscriptionExpirationsAction
 {
     /**
      * Process subscription expirations, grace periods, and expiration reminders.
+     * Evaluates only the latest subscription for each non-soft-deleted institution.
      *
      * @return array{expired: int, grace_period: int, reminders_sent: int}
      */
@@ -22,32 +27,43 @@ class ProcessSubscriptionExpirationsAction
         $graceCount = 0;
         $remindersCount = 0;
 
-        // 1. Process active and grace_period subscriptions
-        $subscriptions = Subscription::with('institution')
-            ->whereIn('status', ['trial', 'active', 'grace_period'])
-            ->whereNotNull('ends_at')
+        $defaultGraceDays = Schema::hasTable('platform_settings')
+            ? (int) PlatformSetting::get('default_grace_days', 7)
+            : 7;
+
+        // Evaluate only non-deleted institutions' latest subscription so superseded rows never suspend active tenants
+        $institutions = Institution::with(['latestSubscription.plan', 'users' => fn ($q) => $q->whereIn('role', ['owner', 'Owner'])])
             ->get();
 
-        foreach ($subscriptions as $subscription) {
-            $endsAt = $subscription->ends_at;
-            $graceDays = $subscription->grace_days ?? 7;
-            $expirationThreshold = $endsAt->copy()->addDays($graceDays);
+        foreach ($institutions as $institution) {
+            /** @var Subscription|null $subscription */
+            $subscription = $institution->latestSubscription;
 
-            /** @var Institution|null $institution */
-            $institution = $subscription->institution;
+            if (! $subscription || ! in_array($subscription->status, ['trial', 'active', 'grace_period'], true)) {
+                continue;
+            }
+
+            $endsAt = $subscription->ends_at ?? $subscription->trial_ends_at;
+            if (! $endsAt) {
+                continue;
+            }
+
+            $graceDays = $subscription->grace_days ?? $defaultGraceDays;
+            $expirationThreshold = $endsAt->copy()->addDays($graceDays);
 
             // Scenario A: Subscription is beyond grace period -> Expire & Suspend Institution
             if ($now->greaterThanOrEqualTo($expirationThreshold)) {
                 DB::transaction(function () use ($subscription, $institution) {
+                    $oldSubStatus = $subscription->status;
                     $subscription->update(['status' => 'expired']);
 
-                    if ($institution && $institution->status !== 'suspended') {
-                        $oldStatus = $institution->status;
+                    if ($institution->status !== 'suspended') {
+                        $oldInstStatus = $institution->status;
                         $institution->update(['status' => 'suspended']);
-                        $institution->recordAudit('subscription_expired_suspended', ['status' => $oldStatus], ['status' => 'suspended']);
+                        $institution->recordAudit('subscription_expired_suspended', ['status' => $oldInstStatus], ['status' => 'suspended']);
                     }
 
-                    $subscription->recordAudit('status_changed', ['status' => $subscription->getOriginal('status')], ['status' => 'expired']);
+                    $subscription->recordAudit('status_changed', ['status' => $oldSubStatus], ['status' => 'expired']);
                 });
 
                 $expiredCount++;
@@ -66,24 +82,37 @@ class ProcessSubscriptionExpirationsAction
                 $graceCount++;
             }
 
-            // Scenario C: Expiry Reminders (7, 3, and 1 days before expiry)
+            // Scenario C: Expiry Reminders (7, 3, and 1 days before expiry in institution timezone)
             if ($now->lessThan($endsAt)) {
-                $daysRemaining = (int) $now->diffInDays($endsAt, false);
+                $tz = $institution->timezone ?: 'UTC';
+                $daysRemaining = (int) $now->copy()->setTimezone($tz)->startOfDay()
+                    ->diffInDays($endsAt->copy()->setTimezone($tz)->startOfDay(), false);
+
                 $history = $subscription->reminder_history ?? [];
 
-                $reminderKey = match ($daysRemaining) {
-                    7 => '7d',
-                    3 => '3d',
-                    1, 0 => '1d',
+                $reminderKey = match (true) {
+                    $daysRemaining <= 1 => '1d',
+                    $daysRemaining <= 3 => '3d',
+                    $daysRemaining <= 7 => '7d',
                     default => null,
                 };
 
                 if ($reminderKey && empty($history[$reminderKey])) {
-                    // Queue reminder notification outside the transaction
                     $history[$reminderKey] = $now->toIso8601String();
                     $subscription->update(['reminder_history' => $history]);
 
-                    Log::info("Queued {$reminderKey} subscription expiry reminder for institution: {$institution?->name}");
+                    $recipient = $institution->users->first()?->email
+                        ?? (is_array($institution->contact) ? ($institution->contact['email'] ?? null) : null);
+
+                    if ($recipient) {
+                        try {
+                            Mail::to($recipient)->send(new SubscriptionExpiryReminderMail($institution, $subscription, $reminderKey));
+                        } catch (\Throwable $e) {
+                            Log::warning("Failed sending {$reminderKey} reminder to {$recipient}: {$e->getMessage()}");
+                        }
+                    }
+
+                    Log::info("Dispatched {$reminderKey} subscription expiry reminder for institution: {$institution->name}");
                     $remindersCount++;
                 }
             }

@@ -1,8 +1,10 @@
 <script setup>
-import { useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import LanguageSwitcher from '@/Components/LanguageSwitcher.vue';
 
 const props = defineProps({
+    selectedPlan: { type: String, default: '' },
     modes: { type: Array, default: () => ['online', 'physical', 'hybrid'] },
     locales: { type: Object, default: () => ({ en: 'English', am: 'አማርኛ', om: 'Afaan Oromoo', ar: 'العربية' }) },
     timezones: { type: Object, default: () => ({ 'Africa/Addis_Ababa': 'Addis Ababa' }) },
@@ -18,7 +20,8 @@ const form = useForm({
     mode: 'hybrid',
     timezone: 'Africa/Addis_Ababa',
     currency: 'ETB',
-    locale: 'en',
+    locale: page.props.i18n?.locale || 'en',
+    plan: props.selectedPlan || '',
     phone: '',
     email: '',
     address: '',
@@ -34,7 +37,11 @@ const submit = () => {
 </script>
 
 <template>
-    <div class="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8" dir="ltr">
+    <Head title="Register Madrasa - Beyan" />
+    <div class="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
+        <div class="absolute top-4 end-4">
+            <LanguageSwitcher />
+        </div>
         <div class="sm:mx-auto sm:w-full sm:max-w-2xl">
             <div class="text-center">
                 <span class="inline-flex items-center justify-center p-3 bg-emerald-600 rounded-2xl shadow-lg">
@@ -48,9 +55,15 @@ const submit = () => {
                 <p class="mt-2 text-sm text-slate-600">
                     Register your madrasa to initialize an isolated institutional workspace.
                 </p>
+                <div v-if="selectedPlan" class="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 capitalize">
+                    Selected Plan: {{ selectedPlan }}
+                </div>
             </div>
 
             <div class="mt-8 bg-white py-8 px-6 shadow-sm border border-slate-200 rounded-2xl sm:px-10">
+                <div v-if="page.props.flash?.error" class="mb-4 text-sm font-medium text-rose-700 bg-rose-50 p-3 rounded-lg border border-rose-200">
+                    {{ page.props.flash.error }}
+                </div>
                 <form @submit.prevent="submit" class="space-y-6">
                     <!-- Madrasa Details Section -->
                     <div>
@@ -140,6 +153,12 @@ const submit = () => {
                         <button type="submit" :disabled="form.processing" class="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition-colors disabled:opacity-50">
                             {{ form.processing ? 'Initializing Workspace...' : 'Register Madrasa & Create Workspace' }}
                         </button>
+                    </div>
+
+                    <div class="text-center pt-2 border-t border-slate-100">
+                        <Link href="/login" class="text-xs text-slate-600 hover:text-slate-900">
+                            Already have an institution account? <span class="text-emerald-600 font-semibold">Back to Login</span>
+                        </Link>
                     </div>
                 </form>
             </div>

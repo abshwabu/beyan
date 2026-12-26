@@ -37,7 +37,7 @@ const submit = () => {
 <template>
   <Head :title="`Edit ${student.full_name || student.name} - Beyan`" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-3xl mx-auto space-y-6">
 
       <!-- Breadcrumbs & Header -->

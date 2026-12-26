@@ -2,27 +2,57 @@
 import { ref } from 'vue';
 import { useForm, router } from '@inertiajs/vue3';
 import PlatformLayout from '@/Layouts/PlatformLayout.vue';
+import Pagination from '@/Components/Pagination.vue';
 
 defineProps({
     staff: Object,
 });
 
 const modalOpen = ref(false);
+const editingMember = ref(null);
 const form = useForm({
     name: '',
     email: '',
     phone: '',
     role: 'platform_support',
-    password: 'Password123!',
+    password: '',
 });
 
+const openCreate = () => {
+    editingMember.value = null;
+    form.reset();
+    form.clearErrors();
+    form.role = 'platform_support';
+    modalOpen.value = true;
+};
+
+const openEdit = (member) => {
+    editingMember.value = member;
+    form.clearErrors();
+    form.name = member.name;
+    form.email = member.email;
+    form.phone = member.phone || '';
+    form.role = member.role;
+    form.password = '';
+    modalOpen.value = true;
+};
+
 const submit = () => {
-    form.post('/platform/staff', {
-        onSuccess: () => {
-            modalOpen.value = false;
-            form.reset();
-        },
-    });
+    if (editingMember.value) {
+        form.put(`/platform/staff/${editingMember.value.id}`, {
+            onSuccess: () => {
+                modalOpen.value = false;
+                form.reset();
+            },
+        });
+    } else {
+        form.post('/platform/staff', {
+            onSuccess: () => {
+                modalOpen.value = false;
+                form.reset();
+            },
+        });
+    }
 };
 
 const deleteStaff = (member) => {
@@ -36,12 +66,12 @@ const deleteStaff = (member) => {
     <PlatformLayout title="Platform Staff">
         <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-                <h1 class="text-2xl font-black text-slate-900 tracking-tight">Platform Administrators & Support</h1>
+                <h1 class="text-2xl font-black text-slate-900 tracking-tight">Platform Administrators &amp; Support</h1>
                 <p class="text-xs text-slate-500 mt-0.5">Manage operator accounts. Support users have strictly read-only visibility.</p>
             </div>
             <button
                 v-if="$page.props.auth?.user?.role === 'platform_super_admin'"
-                @click="modalOpen = true"
+                @click="openCreate"
                 type="button"
                 class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition"
             >
@@ -81,7 +111,15 @@ const deleteStaff = (member) => {
                             <td class="px-4 py-3.5 text-slate-500 font-mono text-[11px]">
                                 {{ new Date(member.created_at).toLocaleDateString() }}
                             </td>
-                            <td class="px-5 py-3.5 text-end">
+                            <td class="px-5 py-3.5 text-end space-x-3">
+                                <button
+                                    v-if="$page.props.auth?.user?.role === 'platform_super_admin'"
+                                    @click="openEdit(member)"
+                                    type="button"
+                                    class="text-slate-700 hover:text-slate-900 font-bold"
+                                >
+                                    Edit
+                                </button>
                                 <button
                                     v-if="$page.props.auth?.user?.role === 'platform_super_admin' && member.id !== $page.props.auth?.user?.id"
                                     @click="deleteStaff(member)"
@@ -92,27 +130,38 @@ const deleteStaff = (member) => {
                                 </button>
                             </td>
                         </tr>
+                        <tr v-if="!staff.data?.length">
+                            <td colspan="6" class="px-5 py-10 text-center text-slate-400">
+                                No platform staff records found.
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
+            <Pagination :links="staff.links" :from="staff.from" :to="staff.to" :total="staff.total" />
         </div>
 
-        <!-- Add Staff Modal -->
+        <!-- Add / Edit Staff Modal -->
         <div v-if="modalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
             <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
-                <h3 class="text-base font-bold text-slate-900 mb-2">Add Platform Staff</h3>
+                <h3 class="text-base font-bold text-slate-900 mb-3">
+                    {{ editingMember ? 'Edit Platform Staff' : 'Add Platform Staff' }}
+                </h3>
                 <form @submit.prevent="submit" class="space-y-4 text-xs">
                     <div>
                         <label class="block font-bold text-slate-700 uppercase mb-1">Full Name *</label>
                         <input v-model="form.name" type="text" required class="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                        <p v-if="form.errors.name" class="text-rose-600 mt-1">{{ form.errors.name }}</p>
                     </div>
                     <div>
                         <label class="block font-bold text-slate-700 uppercase mb-1">Email Address *</label>
                         <input v-model="form.email" type="email" required class="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                        <p v-if="form.errors.email" class="text-rose-600 mt-1">{{ form.errors.email }}</p>
                     </div>
                     <div>
                         <label class="block font-bold text-slate-700 uppercase mb-1">Phone</label>
                         <input v-model="form.phone" type="text" placeholder="+251..." class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        <p v-if="form.errors.phone" class="text-rose-600 mt-1">{{ form.errors.phone }}</p>
                     </div>
                     <div>
                         <label class="block font-bold text-slate-700 uppercase mb-1">Role Privilege *</label>
@@ -120,14 +169,27 @@ const deleteStaff = (member) => {
                             <option value="platform_support">Support (Read-only)</option>
                             <option value="platform_super_admin">Super Admin (Full write access)</option>
                         </select>
+                        <p v-if="form.errors.role" class="text-rose-600 mt-1">{{ form.errors.role }}</p>
                     </div>
                     <div>
-                        <label class="block font-bold text-slate-700 uppercase mb-1">Initial Password *</label>
-                        <input v-model="form.password" type="password" required class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        <label class="block font-bold text-slate-700 uppercase mb-1">
+                            {{ editingMember ? 'New Password (leave blank to keep current)' : 'Initial Password *' }}
+                        </label>
+                        <input
+                            v-model="form.password"
+                            type="password"
+                            :required="!editingMember"
+                            minlength="8"
+                            placeholder="Minimum 8 characters"
+                            class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                        />
+                        <p v-if="form.errors.password" class="text-rose-600 mt-1">{{ form.errors.password }}</p>
                     </div>
                     <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                         <button @click="modalOpen = false" type="button" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
-                        <button type="submit" :disabled="form.processing" class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-md">Add Staff</button>
+                        <button type="submit" :disabled="form.processing" class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-md disabled:opacity-50">
+                            {{ editingMember ? 'Save Changes' : 'Add Staff' }}
+                        </button>
                     </div>
                 </form>
             </div>

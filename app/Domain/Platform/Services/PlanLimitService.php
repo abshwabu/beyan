@@ -2,18 +2,43 @@
 
 namespace App\Domain\Platform\Services;
 
+use App\Domain\Auth\Models\User;
 use App\Domain\Finance\Models\Plan;
 use App\Domain\Institution\Models\Institution;
 use App\Domain\Students\Models\Student;
+use Carbon\Carbon;
 use Illuminate\Validation\ValidationException;
 
 class PlanLimitService
 {
     /**
+     * Resolve the active Plan model for an institution (if any).
+     */
+    public function resolvePlan(Institution $institution): ?Plan
+    {
+        $subscription = $institution->latestSubscription;
+
+        if ($subscription && $subscription->plan) {
+            return $subscription->plan;
+        }
+
+        if ($institution->subscription_plan) {
+            return Plan::where('slug', $institution->subscription_plan)->first();
+        }
+
+        return null;
+    }
+
+    /**
      * Check if an institution can add more students under its current plan.
      */
     public function canAddStudent(Institution $institution): bool
     {
+        $subscription = $institution->latestSubscription;
+        if ($subscription && $subscription->isExpired()) {
+            return false;
+        }
+
         $limit = $this->getStudentLimit($institution);
 
         if ($limit === null) {
@@ -32,6 +57,13 @@ class PlanLimitService
      */
     public function ensureCanAddStudent(Institution $institution): void
     {
+        $subscription = $institution->latestSubscription;
+        if ($subscription && $subscription->isExpired()) {
+            throw ValidationException::withMessages([
+                'plan_limit' => 'Your subscription has expired. Please renew your plan to register or reactivate students.',
+            ]);
+        }
+
         if (! $this->canAddStudent($institution)) {
             $limit = $this->getStudentLimit($institution);
             $planName = $this->getPlanName($institution);
@@ -43,25 +75,58 @@ class PlanLimitService
     }
 
     /**
+     * Check if an institution can add more staff/users under its current plan.
+     */
+    public function canAddUser(Institution $institution): bool
+    {
+        $subscription = $institution->latestSubscription;
+        if ($subscription && $subscription->isExpired()) {
+            return false;
+        }
+
+        $limit = $this->getUserLimit($institution);
+
+        if ($limit === null) {
+            return true;
+        }
+
+        return $this->getCurrentUserCount($institution) < $limit;
+    }
+
+    /**
+     * Assert that the institution can add another staff user or throw a validation exception.
+     *
+     * @throws ValidationException
+     */
+    public function ensureCanAddUser(Institution $institution): void
+    {
+        $subscription = $institution->latestSubscription;
+        if ($subscription && $subscription->isExpired()) {
+            throw ValidationException::withMessages([
+                'plan_limit' => 'Your subscription has expired. Please renew your plan to add staff members.',
+            ]);
+        }
+
+        if (! $this->canAddUser($institution)) {
+            $limit = $this->getUserLimit($institution);
+            $planName = $this->getPlanName($institution);
+
+            throw ValidationException::withMessages([
+                'plan_limit' => "Your institution has reached the maximum staff/user limit ({$limit}) for the {$planName} plan. Please upgrade your subscription to add more users.",
+            ]);
+        }
+    }
+
+    /**
      * Get the student limit for an institution.
      */
     public function getStudentLimit(Institution $institution): ?int
     {
-        // 1. Check latest subscription
-        $subscription = $institution->latestSubscription;
-        if ($subscription && $subscription->plan) {
-            return $subscription->plan->student_limit;
+        $plan = $this->resolvePlan($institution);
+        if ($plan) {
+            return $plan->student_limit;
         }
 
-        // 2. Check institution subscription_plan slug
-        if ($institution->subscription_plan) {
-            $plan = Plan::where('slug', $institution->subscription_plan)->first();
-            if ($plan) {
-                return $plan->student_limit;
-            }
-        }
-
-        // Default: If trial or pilot without specific plan, default to 50
         if ($institution->subscription_plan === 'trial') {
             return 50;
         }
@@ -70,7 +135,20 @@ class PlanLimitService
     }
 
     /**
-     * Get the current count of active/enrolled students.
+     * Get the user/staff limit for an institution.
+     */
+    public function getUserLimit(Institution $institution): ?int
+    {
+        $plan = $this->resolvePlan($institution);
+        if ($plan) {
+            return $plan->user_limit;
+        }
+
+        return null;
+    }
+
+    /**
+     * Get the current count of active students.
      */
     public function getCurrentStudentCount(Institution $institution): int
     {
@@ -81,21 +159,26 @@ class PlanLimitService
     }
 
     /**
+     * Get the current count of users belonging to the institution.
+     */
+    public function getCurrentUserCount(Institution $institution): int
+    {
+        return User::withoutInstitutionScope()
+            ->where('institution_id', $institution->id)
+            ->count();
+    }
+
+    /**
      * Get human-readable plan name.
      */
     public function getPlanName(Institution $institution): string
     {
-        $subscription = $institution->latestSubscription;
-        if ($subscription && $subscription->plan) {
-            return $subscription->plan->name;
+        $plan = $this->resolvePlan($institution);
+        if ($plan) {
+            return $plan->name;
         }
 
         if ($institution->subscription_plan) {
-            $plan = Plan::where('slug', $institution->subscription_plan)->first();
-            if ($plan) {
-                return $plan->name;
-            }
-
             return ucfirst($institution->subscription_plan);
         }
 
@@ -103,22 +186,44 @@ class PlanLimitService
     }
 
     /**
-     * Get complete usage summary for institution.
+     * Get complete usage and subscription status summary for an institution.
      *
      * @return array<string, mixed>
      */
     public function getUsageSummary(Institution $institution): array
     {
-        $limit = $this->getStudentLimit($institution);
-        $count = $this->getCurrentStudentCount($institution);
+        $studentLimit = $this->getStudentLimit($institution);
+        $studentCount = $this->getCurrentStudentCount($institution);
+        $userLimit = $this->getUserLimit($institution);
+        $userCount = $this->getCurrentUserCount($institution);
+
+        $subscription = $institution->latestSubscription;
+        $endsAt = $subscription?->ends_at ?? $subscription?->trial_ends_at ?? $institution->subscription_ends_at;
+        $daysRemaining = $endsAt ? (int) Carbon::now()->startOfDay()->diffInDays($endsAt->copy()->startOfDay(), false) : null;
+        $status = $subscription?->status ?? ($institution->subscription_plan === 'trial' ? 'trial' : 'active');
 
         return [
             'plan_name' => $this->getPlanName($institution),
-            'student_count' => $count,
-            'student_limit' => $limit,
-            'is_unlimited' => $limit === null,
-            'is_limit_reached' => $limit !== null && $count >= $limit,
-            'usage_percentage' => $limit ? min(100, round(($count / $limit) * 100)) : 0,
+            'plan_slug' => $institution->subscription_plan ?? 'trial',
+            'subscription_status' => $status,
+            'billing_cycle' => $subscription?->billing_cycle ?? 'monthly',
+            'ends_at' => $endsAt?->toDateString(),
+            'trial_ends_at' => $subscription?->trial_ends_at?->toDateString(),
+            'grace_days' => $subscription?->grace_days ?? 7,
+            'days_remaining' => $daysRemaining,
+            'is_trial' => $status === 'trial' || $institution->subscription_plan === 'trial',
+            'is_in_grace_period' => $status === 'grace_period',
+            'is_expired' => $status === 'expired',
+            'student_count' => $studentCount,
+            'student_limit' => $studentLimit,
+            'is_unlimited' => $studentLimit === null,
+            'is_limit_reached' => $studentLimit !== null && $studentCount >= $studentLimit,
+            'usage_percentage' => $studentLimit ? min(100, (int) round(($studentCount / $studentLimit) * 100)) : 0,
+            'user_count' => $userCount,
+            'user_limit' => $userLimit,
+            'is_user_unlimited' => $userLimit === null,
+            'is_user_limit_reached' => $userLimit !== null && $userCount >= $userLimit,
+            'user_usage_percentage' => $userLimit ? min(100, (int) round(($userCount / $userLimit) * 100)) : 0,
         ];
     }
 }

@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
   courses: {
@@ -141,7 +142,7 @@ const getStatusBadge = (status) => {
 <template>
   <Head title="Student & Class Progress Tracker - Beyan" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-6xl mx-auto space-y-6">
       <div v-if="page.props.flash?.success" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
         ✓ {{ page.props.flash.success }}
@@ -422,7 +423,7 @@ const getStatusBadge = (status) => {
           <h2 class="text-base font-bold text-slate-900">Recorded Progress History</h2>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border-collapse">
+          <table class="w-full text-start text-xs border-collapse">
             <thead>
               <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">
                 <th class="p-3.5">Date</th>
@@ -468,6 +469,14 @@ const getStatusBadge = (status) => {
               </tr>
             </tbody>
           </table>
+        </div>
+        <div v-if="logs.links && logs.links.length > 3" class="p-4 border-t border-slate-100">
+          <Pagination
+            :links="logs.links"
+            :from="logs.from"
+            :to="logs.to"
+            :total="logs.total"
+          />
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ namespace App\Domain\Institution\Http\Controllers;
 
 use App\Domain\Auth\Models\User;
 use App\Domain\Auth\Models\UserInvitation;
-use App\Domain\Auth\Services\RolePermissionMatrix;
+use App\Domain\Platform\Services\PlanLimitService;
 use App\Domain\Teachers\Models\Teacher;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +26,11 @@ class StaffController extends Controller
     {
         /** @var User $currentUser */
         $currentUser = $request->user();
+
+        if (! $currentUser->can('users:view') && ! $currentUser->isOwner()) {
+            abort(403, 'Unauthorized to view institution staff.');
+        }
+
         $institutionId = $currentUser->institution_id;
 
         $staffUsers = User::where('institution_id', $institutionId)
@@ -92,7 +97,20 @@ class StaffController extends Controller
     {
         /** @var User $currentUser */
         $currentUser = $request->user();
+
+        if (! $currentUser->can('users:invite') && ! $currentUser->can('users:manage-roles') && ! $currentUser->isOwner()) {
+            abort(403, 'Unauthorized to add institution staff.');
+        }
+
         $institutionId = $currentUser->institution_id;
+
+        if ($institution = $currentUser->institution) {
+            app(PlanLimitService::class)->ensureCanAddUser($institution);
+        }
+
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email'))),
+        ]);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -154,13 +172,25 @@ class StaffController extends Controller
         /** @var User $currentUser */
         $currentUser = $request->user();
 
+        if (! $currentUser->can('users:manage-roles') && ! $currentUser->isOwner()) {
+            abort(403, 'Unauthorized to remove institution staff.');
+        }
+
         if ($currentUser->id === $id) {
+            if ($request->wantsJson()) {
+                return response()->json(['message' => 'You cannot remove your own account.'], 422);
+            }
+
             return back()->with('error', 'You cannot remove your own account.');
         }
 
         $user = User::where('institution_id', $currentUser->institution_id)->findOrFail($id);
 
-        if ($user->role === 'owner') {
+        if ($user->isOwner()) {
+            if ($request->wantsJson()) {
+                return response()->json(['message' => 'The institution Owner cannot be removed.'], 422);
+            }
+
             return back()->with('error', 'The institution Owner cannot be removed.');
         }
 

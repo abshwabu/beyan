@@ -61,10 +61,13 @@ const compareDates = ref({
 });
 
 const comparisonResult = ref(null);
+const compareError = ref('');
 const isComparing = ref(false);
 
 const runComparison = async () => {
   isComparing.value = true;
+  compareError.value = '';
+  comparisonResult.value = null;
   try {
     const res = await fetch(
       route('hifz.student.compare', {
@@ -75,9 +78,15 @@ const runComparison = async () => {
         headers: { Accept: 'application/json' },
       }
     );
-    comparisonResult.value = await res.json();
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const firstValidation = data?.errors ? Object.values(data.errors).flat()[0] : null;
+      compareError.value = firstValidation || data?.message || `Failed to load comparison (HTTP ${res.status}).`;
+      return;
+    }
+    comparisonResult.value = data;
   } catch (e) {
-    console.error('Failed to compare progress', e);
+    compareError.value = 'Network error while comparing progress periods. Please try again.';
   } finally {
     isComparing.value = false;
   }
@@ -87,7 +96,7 @@ const runComparison = async () => {
 <template>
   <Head :title="`${profile.student.name} - Qur'an & Hifz Profile`" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-6xl mx-auto space-y-6">
       <!-- Header Card -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -349,7 +358,7 @@ const runComparison = async () => {
               </div>
             </div>
 
-            <div class="text-right text-xs">
+            <div class="text-end text-xs">
               <span class="font-semibold text-slate-700 capitalize">{{ entry.quality_rating }}</span>
               <span v-if="entry.mistakes_count > 0" class="text-red-600 block text-[11px] font-semibold">
                 {{ entry.mistakes_count }} mistake(s)
@@ -396,9 +405,16 @@ const runComparison = async () => {
           <span v-else>Generate Comparison Report</span>
         </button>
 
+        <div
+          v-if="compareError"
+          class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800"
+        >
+          ✕ {{ compareError }}
+        </div>
+
         <!-- Results Table -->
         <div v-if="comparisonResult" class="overflow-x-auto mt-4">
-          <table class="w-full text-left text-xs border-collapse">
+          <table class="w-full text-start text-xs border-collapse">
             <thead>
               <tr class="bg-slate-100 text-slate-700 font-bold">
                 <th class="p-3">Metric</th>
@@ -474,7 +490,7 @@ const runComparison = async () => {
                 <h4 class="text-base font-black text-slate-900 mt-1">{{ cert.title }}</h4>
                 <div class="text-xs text-slate-500">Riwayah: <strong class="text-slate-800">{{ cert.riwayah }}</strong></div>
               </div>
-              <div class="text-right">
+              <div class="text-end">
                 <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">{{ cert.grade }}</span>
                 <span class="block text-[10px] text-slate-400 mt-1">{{ cert.certificate_number }}</span>
               </div>
@@ -502,6 +518,12 @@ const runComparison = async () => {
       <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
         <h3 class="text-base font-bold text-slate-900">Configure Hifz Target</h3>
         <form @submit.prevent="saveTarget" class="space-y-4">
+          <div
+            v-if="Object.keys(targetForm.errors).length > 0"
+            class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5"
+          >
+            <p v-for="(msg, field) in targetForm.errors" :key="field" class="font-medium">{{ msg }}</p>
+          </div>
           <div>
             <label class="block text-xs font-bold text-slate-700">Period *</label>
             <select v-model="targetForm.period" class="mt-1 block w-full rounded-xl border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500">
@@ -541,6 +563,12 @@ const runComparison = async () => {
       <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
         <h3 class="text-base font-bold text-slate-900">Issue Certification or Ijazah</h3>
         <form @submit.prevent="saveCertification" class="space-y-4">
+          <div
+            v-if="Object.keys(certForm.errors).length > 0"
+            class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5"
+          >
+            <p v-for="(msg, field) in certForm.errors" :key="field" class="font-medium">{{ msg }}</p>
+          </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-bold text-slate-700">Type *</label>

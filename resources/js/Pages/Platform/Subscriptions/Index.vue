@@ -1,13 +1,17 @@
 <script setup>
-import { ref } from 'vue';
-import { router, Link } from '@inertiajs/vue3';
+import { ref, computed } from 'vue';
+import { router, Link, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/Layouts/PlatformLayout.vue';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
     subscriptions: Object,
     filters: Object,
     plans: Array,
 });
+
+const page = usePage();
+const isSuperAdmin = computed(() => page.props.auth?.user?.role === 'platform_super_admin');
 
 const status = ref(props.filters?.status || '');
 const overdue = ref(Boolean(props.filters?.overdue));
@@ -119,6 +123,7 @@ const confirmExtend = () => {
                             <td class="px-4 py-3.5 text-slate-500">{{ sub.grace_days }} days</td>
                             <td class="px-5 py-3.5 text-end">
                                 <button
+                                    v-if="isSuperAdmin"
                                     @click="openExtendModal(sub)"
                                     type="button"
                                     class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg"
@@ -127,9 +132,15 @@ const confirmExtend = () => {
                                 </button>
                             </td>
                         </tr>
+                        <tr v-if="!subscriptions.data?.length">
+                            <td colspan="8" class="px-5 py-10 text-center text-slate-400">
+                                No subscriptions match the selected filter.
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
+            <Pagination :links="subscriptions.links" :from="subscriptions.from" :to="subscriptions.to" :total="subscriptions.total" />
         </div>
 
         <!-- Extend Modal -->

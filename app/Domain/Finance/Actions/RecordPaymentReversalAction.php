@@ -42,42 +42,42 @@ class RecordPaymentReversalAction
             ]);
         }
 
-        // Idempotency check
-        $existing = Payment::query()
-            ->where('institution_id', $originalPayment->institution_id)
-            ->where('idempotency_key', $idempotencyKey)
-            ->first();
-
-        if ($existing) {
-            return $existing->load(['invoice.student', 'recorder', 'originalPayment']);
-        }
-
-        // Calculate maximum refundable amount on this specific payment
-        $alreadyRefunded = (int) $originalPayment->reversals()->sum('amount');
-        $maxRefundable = $originalPayment->amount - $alreadyRefunded;
-
-        $refundAmount = isset($data['amount_minor_units'])
-            ? (int) $data['amount_minor_units']
-            : (isset($data['amount']) ? (int) round(((float) $data['amount']) * 100) : $maxRefundable);
-
-        if ($refundAmount <= 0 || $refundAmount > $maxRefundable) {
-            throw ValidationException::withMessages([
-                'amount' => ["Refund amount must be between 1 and {$maxRefundable} minor units."],
-            ]);
-        }
-
         /** @var Institution $institution */
         $institution = $originalPayment->institution ?? Institution::findOrFail($originalPayment->institution_id);
 
         return DB::transaction(function () use (
             $institution,
             $originalPayment,
-            $refundAmount,
             $idempotencyKey,
             $data
         ) {
-            // Lock invoice for recalculation
+            // Lock invoice and original payment before checking idempotency & refundable cap
             $invoice = FeeInvoice::query()->lockForUpdate()->findOrFail($originalPayment->fee_invoice_id);
+            $lockedOriginal = Payment::query()->lockForUpdate()->findOrFail($originalPayment->id);
+
+            // Idempotency check inside the transaction
+            $existing = Payment::query()
+                ->where('institution_id', $lockedOriginal->institution_id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if ($existing) {
+                return $existing->load(['invoice.student', 'recorder', 'originalPayment']);
+            }
+
+            // Calculate maximum refundable amount inside the lock to eliminate over-refund races
+            $alreadyRefunded = (int) $lockedOriginal->reversals()->sum('amount');
+            $maxRefundable = $lockedOriginal->amount - $alreadyRefunded;
+
+            $refundAmount = isset($data['amount_minor_units'])
+                ? (int) $data['amount_minor_units']
+                : (isset($data['amount']) ? (int) round(((float) $data['amount']) * 100) : $maxRefundable);
+
+            if ($refundAmount <= 0 || $refundAmount > $maxRefundable) {
+                throw ValidationException::withMessages([
+                    'amount' => ["Refund amount must be between 1 and {$maxRefundable} minor units."],
+                ]);
+            }
 
             $paymentNumber = $this->numberGenerator->nextPaymentNumber($institution);
 
@@ -87,13 +87,13 @@ class RecordPaymentReversalAction
                 'fee_invoice_id' => $invoice->id,
                 'payment_number' => $paymentNumber,
                 'amount' => $refundAmount,
-                'payment_method' => $originalPayment->payment_method,
-                'reference_number' => $data['reference_number'] ?? "REV-{$originalPayment->payment_number}",
+                'payment_method' => $lockedOriginal->payment_method,
+                'reference_number' => $data['reference_number'] ?? "REV-{$lockedOriginal->payment_number}",
                 'date' => $data['date'] ?? now()->toDateString(),
                 'recorded_by' => $data['recorded_by'],
                 'idempotency_key' => $idempotencyKey,
                 'type' => $data['type'] ?? 'reversal', // refund|reversal
-                'reversal_payment_id' => $originalPayment->id,
+                'reversal_payment_id' => $lockedOriginal->id,
                 'notes' => $data['notes'] ?? $data['reason'] ?? 'Payment correction/reversal',
             ]);
 

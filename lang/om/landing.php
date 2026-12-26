@@ -146,7 +146,7 @@ return [
         'select_plan' => 'Guyyoota 14 Bilaashaan Jalqabaa',
         'custom_title' => 'Dhaabbilee Damoota Baay\'ee Qaban',
         'custom_desc' => 'Madrasaalee barattoota 500 ol qabaniif ykn damoota hedduu Finfinnee keessatti socho\'aniif.',
-        'custom_cta' => 'Garee Keenya Finfinnee Quunnnamaa',
+        'custom_cta' => 'Garee Keenya Finfinnee Quunnamaa',
     ],
     'faq' => [
         'title' => 'Gaaffiilee Yeroo Baay\'ee Ka\'an',

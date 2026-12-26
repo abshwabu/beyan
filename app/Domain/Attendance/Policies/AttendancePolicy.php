@@ -36,8 +36,9 @@ class AttendancePolicy
                 return true;
             }
 
-            if ($user->hasRole('Guardian') && $student && $student->guardian_id === $user->id) {
-                return true;
+            if ($user->hasRole('Guardian') && $student) {
+                return $student->guardian_id === $user->id
+                    || $student->guardians()->where('guardians.user_id', $user->id)->exists();
             }
         }
 
@@ -59,8 +60,8 @@ class AttendancePolicy
             return false;
         }
 
-        // Owner, Admin, Academic Coordinator with attendance:record can mark any session
-        if ($user->can('attendance:record') && ($user->isOwner() || $user->hasRole('Admin') || $user->hasRole('Academic Coordinator'))) {
+        // Owner, Admin, Academic Coordinator, Receptionist with attendance:record can mark any session
+        if ($user->can('attendance:record') && ($user->isOwner() || $user->hasRole('Admin') || $user->hasRole('Academic Coordinator') || $user->hasRole('Receptionist'))) {
             return true;
         }
 

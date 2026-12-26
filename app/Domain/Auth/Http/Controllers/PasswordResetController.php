@@ -2,6 +2,7 @@
 
 namespace App\Domain\Auth\Http\Controllers;
 
+use App\Domain\Auth\Mail\ResetPasswordMail;
 use App\Domain\Auth\Models\User;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -9,6 +10,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -26,9 +29,10 @@ class PasswordResetController extends Controller
     public function sendResetLink(Request $request): RedirectResponse
     {
         $request->validate(['email' => 'required|email']);
+        $email = strtolower(trim($request->email));
 
         $user = User::withoutInstitutionScope()
-            ->where('email', $request->email)
+            ->whereRaw('LOWER(email) = ?', [$email])
             ->first();
 
         if (! $user) {
@@ -47,10 +51,15 @@ class PasswordResetController extends Controller
         );
 
         // Dispatched outside of any transaction
-        // In production, Mail::to($user->email)->send(new ResetPasswordNotification($token));
+        Mail::to($user->email)->send(new ResetPasswordMail($user, $token));
 
-        return back()->with('status', 'If an account exists for this email, a reset link has been dispatched.')
-            ->with('dev_reset_token', $token); // Helpful in test / dev environment
+        $redirect = back()->with('status', 'If an account exists for this email, a reset link has been dispatched.');
+
+        if (app()->runningUnitTests()) {
+            $redirect->with('dev_reset_token', $token);
+        }
+
+        return $redirect;
     }
 
     public function showResetForm(Request $request, string $token): Response
@@ -69,8 +78,10 @@ class PasswordResetController extends Controller
             'password' => 'required|confirmed|min:8',
         ]);
 
+        $email = strtolower(trim($request->email));
+
         $record = DB::table('password_reset_tokens')
-            ->where('email', $request->email)
+            ->whereRaw('LOWER(email) = ?', [$email])
             ->first();
 
         if (! $record || ! Hash::check($request->token, $record->token)) {
@@ -81,7 +92,7 @@ class PasswordResetController extends Controller
 
         // Check token expiration (60 minutes)
         if (Carbon::parse($record->created_at)->addMinutes(60)->isPast()) {
-            DB::table('password_reset_tokens')->where('email', $request->email)->delete();
+            DB::table('password_reset_tokens')->where('email', $record->email)->delete();
 
             throw ValidationException::withMessages([
                 'email' => 'Password reset token has expired.',
@@ -89,20 +100,25 @@ class PasswordResetController extends Controller
         }
 
         $user = User::withoutInstitutionScope()
-            ->where('email', $request->email)
+            ->whereRaw('LOWER(email) = ?', [$email])
             ->first();
 
         if (! $user) {
             throw ValidationException::withMessages(['email' => 'User not found.']);
         }
 
-        DB::transaction(function () use ($user, $request) {
-            $user->update([
+        DB::transaction(function () use ($user, $record, $request) {
+            $user->forceFill([
                 'password' => Hash::make($request->password),
-                'remember_token' => Str::random(60),
             ]);
+            $user->setRememberToken(Str::random(60));
+            $user->save();
 
-            DB::table('password_reset_tokens')->where('email', $request->email)->delete();
+            DB::table('password_reset_tokens')->where('email', $record->email)->delete();
+
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $user->id)->delete();
+            }
         });
 
         return redirect()->route('login')->with('status', 'Your password has been successfully reset. Please log in.');

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
   records: {
@@ -122,7 +123,7 @@ const attendanceRate = computed(() => {
 <template>
   <Head title="Attendance Management - Beyan" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-7xl mx-auto space-y-6">
 
       <!-- Breadcrumbs & Header -->
@@ -250,7 +251,7 @@ const attendanceRate = computed(() => {
               <span class="text-slate-500 font-mono text-[11px]">{{ item.student_code }}</span>
             </div>
             <span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold text-[11px]">
-              {{ item.consecutive_absences }} Absences
+              {{ item.absence_count ?? item.consecutive_absences ?? 0 }} Absences
             </span>
           </div>
         </div>
@@ -307,7 +308,7 @@ const attendanceRate = computed(() => {
             <div class="space-y-1 text-xs text-slate-600">
               <div class="flex items-center gap-1.5">
                 <span class="text-slate-400">⏰</span>
-                <span class="font-semibold text-slate-800">{{ s.start_time }} - {{ s.end_time }}</span>
+                <span class="font-semibold text-slate-800">{{ s.formatted_time_range || `${s.local_start_time || s.start_time} - ${s.local_end_time || s.end_time}` }}</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <span class="text-slate-400">👨‍🏫</span>
@@ -471,34 +472,13 @@ const attendanceRate = computed(() => {
         </div>
 
         <!-- Pagination -->
-        <div
-          v-if="records.links && records.links.length > 3"
-          class="flex flex-col sm:flex-row sm:items-center sm:justify-between border-t border-slate-200 pt-4 gap-3 text-xs"
-        >
-          <div class="text-slate-500">
-            Showing {{ records.from || 0 }} to {{ records.to || 0 }} of {{ records.total }} records
-          </div>
-
-          <div class="flex items-center gap-1 flex-wrap">
-            <template v-for="(link, key) in records.links" :key="key">
-              <Link
-                v-if="link.url"
-                :href="link.url"
-                v-html="link.label"
-                :class="[
-                  'px-3 py-1.5 rounded-lg border font-semibold transition-all',
-                  link.active
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                ]"
-              />
-              <span
-                v-else
-                v-html="link.label"
-                class="px-3 py-1.5 rounded-lg border border-slate-200/60 text-slate-300 cursor-not-allowed select-none"
-              />
-            </template>
-          </div>
+        <div v-if="records.links && records.links.length > 3" class="border-t border-slate-200 pt-4">
+          <Pagination
+            :links="records.links"
+            :from="records.from"
+            :to="records.to"
+            :total="records.total"
+          />
         </div>
       </div>
 

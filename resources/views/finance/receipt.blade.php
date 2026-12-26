@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ \App\Support\DirectionHelper::forLocale() }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Receipt - {{ $payment->payment_number }}</title>
+    <title>{{ __('app.receipt.title') }} - {{ $payment->payment_number }}</title>
     <style>
         body {
-            font-family: 'DejaVu Sans', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-family: 'Noto Sans Arabic', 'Noto Sans Ethiopic', 'DejaVu Sans', 'Segoe UI', Tahoma, sans-serif;
             color: #1e293b;
             margin: 0;
             padding: 30px;
@@ -25,7 +25,7 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-bottom: 2px solid #059669;
+            border-bottom: 2px solid {{ $payment->isReversal() ? '#e11d48' : '#059669' }};
             padding-bottom: 20px;
             margin-bottom: 24px;
         }
@@ -41,12 +41,12 @@
             margin-top: 4px;
         }
         .receipt-badge {
-            text-align: right;
+            text-align: end;
         }
         .badge {
             display: inline-block;
-            background-color: #d1fae5;
-            color: #065f46;
+            background-color: {{ $payment->isReversal() ? '#ffe4e6' : '#d1fae5' }};
+            color: {{ $payment->isReversal() ? '#9f1239' : '#065f46' }};
             padding: 4px 12px;
             border-radius: 9999px;
             font-size: 12px;
@@ -86,7 +86,7 @@
             background-color: #f1f5f9;
             color: #475569;
             font-weight: 700;
-            text-align: left;
+            text-align: start;
             padding: 10px 14px;
             border-bottom: 1px solid #cbd5e1;
         }
@@ -94,8 +94,8 @@
             padding: 12px 14px;
             border-bottom: 1px solid #e2e8f0;
         }
-        .text-right {
-            text-align: right;
+        .text-end {
+            text-align: end;
         }
         .total-section {
             display: flex;
@@ -103,16 +103,16 @@
             margin-bottom: 30px;
         }
         .totals-table {
-            width: 280px;
+            width: 300px;
             font-size: 13px;
         }
         .totals-table tr td:last-child {
-            text-align: right;
+            text-align: end;
             font-weight: bold;
         }
         .grand-total {
-            background-color: #ecfdf5;
-            color: #065f46;
+            background-color: {{ $payment->isReversal() ? '#fff1f2' : '#ecfdf5' }};
+            color: {{ $payment->isReversal() ? '#9f1239' : '#065f46' }};
             font-size: 16px;
             font-weight: 900 !important;
         }
@@ -147,59 +147,52 @@
             border: 1px solid #cbd5e1;
         }
         @media print {
-            body {
-                background: white;
-                padding: 0;
-            }
-            .receipt-card {
-                border: none;
-                box-shadow: none;
-                padding: 0;
-            }
-            .actions {
-                display: none;
-            }
+            body { background: white; padding: 0; }
+            .receipt-card { border: none; box-shadow: none; padding: 0; }
+            .actions { display: none; }
         }
     </style>
 </head>
 <body>
     <div class="actions">
-        <button class="btn btn-outline" onclick="window.close()">Close</button>
-        <button class="btn" onclick="window.print()">Print / Save PDF</button>
+        <button class="btn btn-outline" onclick="window.close()">{{ __('app.common.close') }}</button>
+        <button class="btn" onclick="window.print()">{{ __('app.receipt.print_pdf') }}</button>
     </div>
 
     <div class="receipt-card">
         <div class="header">
             <div>
                 <h1 class="logo-title">{{ $institution->name }}</h1>
-                <div class="institution-sub">
+                <div class="institution-sub" dir="ltr">
                     {{ $institution->contact['email'] ?? '' }}
                     @if(isset($institution->contact['phone'])) · {{ $institution->contact['phone'] }} @endif
                 </div>
             </div>
             <div class="receipt-badge">
-                <span class="badge">Official Receipt</span>
-                <div class="receipt-number">{{ $payment->payment_number }}</div>
+                <span class="badge">
+                    {{ $payment->isReversal() ? __('app.receipt.refund_voucher') : __('app.receipt.official_receipt') }}
+                </span>
+                <div class="receipt-number" dir="ltr">{{ $payment->payment_number }}</div>
             </div>
         </div>
 
         <div class="meta-grid">
             <div class="meta-item">
-                <strong>Student Name</strong>
+                <strong>{{ __('app.receipt.student_name') }}</strong>
                 <span>{{ $student->full_name }} ({{ $student->student_code }})</span>
             </div>
             <div class="meta-item">
-                <strong>Date & Time</strong>
-                <span>{{ $payment->date->toDateString() }} {{ $payment->created_at->format('H:i') }}</span>
+                <strong>{{ __('app.receipt.date_time') }}</strong>
+                <span dir="ltr">{{ $payment->date->toDateString() }} {{ $payment->created_at->format('H:i') }}</span>
             </div>
             <div class="meta-item">
-                <strong>Invoice Reference</strong>
+                <strong>{{ __('app.receipt.invoice_ref') }}</strong>
                 <span>{{ $invoice->invoice_number }} ({{ $invoice->title }})</span>
             </div>
             <div class="meta-item">
-                <strong>Payment Method</strong>
+                <strong>{{ __('app.receipt.payment_method') }}</strong>
                 <span style="text-transform: capitalize;">{{ str_replace('_', ' ', $payment->payment_method) }}
-                    @if($payment->reference_number) (Ref: {{ $payment->reference_number }}) @endif
+                    @if($payment->reference_number) ({{ $payment->reference_number }}) @endif
                 </span>
             </div>
         </div>
@@ -207,16 +200,16 @@
         <table>
             <thead>
                 <tr>
-                    <th>Description</th>
-                    <th>Period</th>
-                    <th class="text-right">Amount</th>
+                    <th>{{ __('app.receipt.description') }}</th>
+                    <th>{{ __('app.receipt.period') }}</th>
+                    <th class="text-end">{{ __('app.receipt.amount') }}</th>
                 </tr>
             </thead>
             <tbody>
                 <tr>
                     <td>{{ $invoice->title }}</td>
-                    <td>{{ $invoice->period ?? 'Current' }}</td>
-                    <td class="text-right">{{ number_format($payment->amount / 100, 2) }} {{ $institution->currency }}</td>
+                    <td>{{ $invoice->period ?? '—' }}</td>
+                    <td class="text-end" dir="ltr">{{ $payment->isReversal() ? '-' : '' }}{{ number_format($payment->amount / 100, 2) }} {{ $institution->currency }}</td>
                 </tr>
             </tbody>
         </table>
@@ -224,16 +217,16 @@
         <div class="total-section">
             <table class="totals-table">
                 <tr>
-                    <td>Invoice Total:</td>
-                    <td>{{ number_format(($invoice->total_amount ?: round($invoice->amount * 100)) / 100, 2) }} {{ $institution->currency }}</td>
+                    <td>{{ __('app.receipt.invoice_total') }}:</td>
+                    <td dir="ltr">{{ number_format(($invoice->total_amount ?: round($invoice->amount * 100)) / 100, 2) }} {{ $institution->currency }}</td>
                 </tr>
                 <tr class="grand-total">
-                    <td>Amount Paid:</td>
-                    <td>{{ number_format($payment->amount / 100, 2) }} {{ $institution->currency }}</td>
+                    <td>{{ $payment->isReversal() ? __('app.receipt.amount_refunded') : __('app.receipt.amount_paid') }}:</td>
+                    <td dir="ltr">{{ number_format($payment->amount / 100, 2) }} {{ $institution->currency }}</td>
                 </tr>
                 <tr>
-                    <td>Remaining Balance:</td>
-                    <td style="color: {{ $invoice->balance_due > 0 ? '#b91c1c' : '#047857' }};">
+                    <td>{{ __('app.receipt.remaining_balance') }}:</td>
+                    <td dir="ltr" style="color: {{ $invoice->balance_due > 0 ? '#b91c1c' : '#047857' }};">
                         {{ number_format($invoice->balance_due / 100, 2) }} {{ $institution->currency }}
                     </td>
                 </tr>
@@ -241,8 +234,8 @@
         </div>
 
         <div class="footer">
-            <span>Recorded By: {{ $payment->recorder?->name ?? 'Accounts Department' }}</span>
-            <span>Generated on {{ now()->format('Y-m-d H:i:s') }}</span>
+            <span>{{ __('app.receipt.recorded_by') }}: {{ $payment->recorder?->name ?? 'Accounts' }}</span>
+            <span dir="ltr">{{ now()->format('Y-m-d H:i:s') }}</span>
         </div>
     </div>
 </body>

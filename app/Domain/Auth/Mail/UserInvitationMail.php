@@ -28,17 +28,22 @@ class UserInvitationMail extends Mailable
 
     public function content(): Content
     {
+        $institutionName = e($this->invitation->institution?->name ?? 'Beyan Madrasa');
+        $acceptUrl = e($this->invitation->accept_url);
+        $rolesList = implode('', array_map(fn ($r) => '<li><strong>'.e((string) $r).'</strong></li>', $this->invitation->roles));
+        $expires = e($this->invitation->expires_at->toFormattedDateString());
+
         return new Content(
             htmlString: "
-                <h2>Invitation to join {$this->invitation->institution?->name}</h2>
+                <h2>Invitation to join {$institutionName}</h2>
                 <p>You have been invited to join the madrasa management system with the following role(s):</p>
                 <ul>
-                    ".implode('', array_map(fn ($r) => "<li><strong>{$r}</strong></li>", $this->invitation->roles))."
+                    {$rolesList}
                 </ul>
                 <p>Click the link below to accept your invitation and complete your account setup:</p>
-                <p><a href='{$this->invitation->accept_url}' style='background: #059669; color: #fff; padding: 10px 20px; border-radius: 6px; text-decoration: none; display: inline-block;'>Accept Invitation</a></p>
-                <p>Or copy this link: {$this->invitation->accept_url}</p>
-                <p><small>This invitation expires on {$this->invitation->expires_at->toFormattedDateString()}.</small></p>
+                <p><a href=\"{$acceptUrl}\" style=\"background: #059669; color: #fff; padding: 10px 20px; border-radius: 6px; text-decoration: none; display: inline-block;\">Accept Invitation</a></p>
+                <p>Or copy this link: {$acceptUrl}</p>
+                <p><small>This invitation expires on {$expires}.</small></p>
             "
         );
     }

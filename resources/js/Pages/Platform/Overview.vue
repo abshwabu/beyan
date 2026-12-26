@@ -21,6 +21,7 @@ defineProps({
             </div>
             <div class="flex items-center gap-3">
                 <Link
+                    v-if="$page.props.auth?.user?.role === 'platform_super_admin'"
                     href="/platform/institutions/create"
                     class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition"
                 >
@@ -119,7 +120,7 @@ defineProps({
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase" :class="lead.status === 'new' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-700'">
                                 {{ lead.status }}
                             </span>
-                            <Link :href="`/platform/demo-requests/${lead.id}/convert`" class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-bold hover:bg-slate-100">
+                            <Link v-if="$page.props.auth?.user?.role === 'platform_super_admin'" :href="`/platform/demo-requests/${lead.id}/convert`" class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-bold hover:bg-slate-100">
                                 Convert &rarr;
                             </Link>
                         </div>
@@ -157,6 +158,40 @@ defineProps({
                 </div>
             </div>
 
+        </div>
+
+        <!-- Recent Subscription Payments -->
+        <div class="mt-8 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+                <h2 class="text-base font-bold text-slate-900">Recent Subscription Payments</h2>
+                <Link href="/platform/payments" class="text-xs font-bold text-rose-600 hover:underline">View All Payments &rarr;</Link>
+            </div>
+            <div v-if="recentPayments?.length" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div
+                    v-for="p in recentPayments"
+                    :key="p.id"
+                    class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 text-xs flex items-center justify-between gap-3"
+                >
+                    <div class="min-w-0">
+                        <div class="font-bold text-slate-900 truncate">{{ p.institution?.name || 'Deleted Institution' }}</div>
+                        <div class="text-[11px] text-slate-500 capitalize">
+                            {{ String(p.method || '').replace('_', ' ') }} · {{ p.paid_at ? String(p.paid_at).slice(0, 10) : '—' }}
+                        </div>
+                    </div>
+                    <div class="text-end shrink-0">
+                        <div class="font-black text-slate-900">{{ (p.amount / 100).toLocaleString() }} {{ p.currency }}</div>
+                        <span
+                            class="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase"
+                            :class="p.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'"
+                        >
+                            {{ p.status }}
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <div v-else class="text-xs text-slate-400 py-6 text-center">
+                No subscription payments recorded yet.
+            </div>
         </div>
 
     </PlatformLayout>

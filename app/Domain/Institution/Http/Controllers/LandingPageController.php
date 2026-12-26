@@ -22,8 +22,8 @@ class LandingPageController extends Controller
     public function index(Request $request): InertiaResponse|RedirectResponse
     {
         if (Auth::check()) {
-            if (Auth::user()->isPlatformSuperAdmin()) {
-                return redirect()->route('platform.institutions.index');
+            if (Auth::user()->isPlatformStaff()) {
+                return redirect()->route('platform.overview');
             }
 
             return redirect()->route('dashboard');
@@ -42,7 +42,7 @@ class LandingPageController extends Controller
                     'slug' => $plan->slug,
                     'monthly_price_major' => $plan->monthly_price_major,
                     'yearly_price_major' => $plan->yearly_price_major,
-                    'yearly_savings_percent' => $plan->yearly_savings_percent,
+                    'yearly_savings_percent' => $plan->yearly_savings_percentage,
                     'currency' => $plan->currency,
                     'student_limit' => $plan->student_limit,
                     'features' => $plan->features ?? [],
@@ -73,9 +73,17 @@ class LandingPageController extends Controller
         if (in_array($locale, SetLocale::SUPPORTED_LOCALES, true)) {
             $request->session()->put('locale', $locale);
             app()->setLocale($locale);
+
+            if ($user = $request->user()) {
+                $user->forceFill(['locale' => $locale])->saveQuietly();
+            }
         }
 
-        return redirect()->back();
+        $previous = url()->previous();
+
+        return $previous && $previous !== $request->fullUrl()
+            ? redirect()->to($previous)
+            : redirect()->route('home');
     }
 
     /**
@@ -99,7 +107,7 @@ class LandingPageController extends Controller
 
         $action->execute($validated);
 
-        return redirect()->back()->with('success', trans('landing.demo.success_message') ?? 'Thank you! We have received your demo request and will reach out shortly via phone/WhatsApp.');
+        return redirect()->back()->with('success', trans('landing.demo.success'));
     }
 
     /**

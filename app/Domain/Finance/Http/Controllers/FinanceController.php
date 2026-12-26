@@ -19,6 +19,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -136,11 +137,13 @@ class FinanceController extends Controller
     {
         Gate::authorize('create', FeeInvoice::class);
 
+        $institutionId = $request->user()->institution_id;
+
         // If fee_plan_id and period are present, route through GenerateInvoiceAction
         if ($request->filled('fee_plan_id') && $request->filled('period')) {
             $validated = $request->validate([
-                'student_id' => ['required', 'string'],
-                'fee_plan_id' => ['required', 'string'],
+                'student_id' => ['required', 'string', Rule::exists('students', 'id')->where('institution_id', $institutionId)],
+                'fee_plan_id' => ['required', 'string', Rule::exists('fee_plans', 'id')->where('institution_id', $institutionId)],
                 'period' => ['required', 'string'],
                 'due_date' => ['nullable', 'date'],
                 'title' => ['nullable', 'string', 'max:255'],
@@ -159,7 +162,7 @@ class FinanceController extends Controller
 
         // Standard / manual invoice creation fallback
         $validated = $request->validate([
-            'student_id' => ['required', 'string'],
+            'student_id' => ['required', 'string', Rule::exists('students', 'id')->where('institution_id', $institutionId)],
             'invoice_number' => ['required', 'string'],
             'title' => ['required', 'string'],
             'amount' => ['required', 'numeric', 'min:0'],
@@ -200,8 +203,8 @@ class FinanceController extends Controller
         Gate::authorize('recordPayment', FeeInvoice::class);
 
         $validated = $request->validate([
-            'amount' => ['nullable', 'numeric', 'min:0.01'],
-            'amount_minor_units' => ['nullable', 'integer', 'min:1'],
+            'amount' => ['required_without:amount_minor_units', 'nullable', 'numeric', 'min:0.01'],
+            'amount_minor_units' => ['required_without:amount', 'nullable', 'integer', 'min:1'],
             'payment_method' => ['required', 'string', 'max:50'],
             'reference_number' => ['nullable', 'string', 'max:100'],
             'date' => ['nullable', 'date'],
@@ -232,7 +235,7 @@ class FinanceController extends Controller
      */
     public function recordReversal(Request $request, string $paymentId): JsonResponse|RedirectResponse
     {
-        Gate::authorize('recordPayment', FeeInvoice::class);
+        Gate::authorize('reversePayment', FeeInvoice::class);
 
         $validated = $request->validate([
             'amount' => ['nullable', 'numeric', 'min:0.01'],
@@ -315,10 +318,12 @@ class FinanceController extends Controller
     {
         Gate::authorize('create', FeeInvoice::class);
 
+        $institutionId = $request->user()->institution_id;
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'code' => ['nullable', 'string', 'max:50'],
-            'course_id' => ['nullable', 'string'],
+            'course_id' => ['nullable', 'string', Rule::exists('courses', 'id')->where('institution_id', $institutionId)],
             'period_type' => ['required', 'string', 'in:monthly,term,one-time'],
             'amount' => ['required', 'integer', 'min:1'], // minor units
             'currency' => ['nullable', 'string', 'size:3'],
@@ -343,9 +348,14 @@ class FinanceController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'fee_plan_id' => ['nullable', 'string'],
+            'fee_plan_id' => ['nullable', 'string', Rule::exists('fee_plans', 'id')->where('institution_id', $student->institution_id)],
             'discount_type' => ['required', 'string', 'in:percentage,fixed_amount'],
-            'discount_value' => ['required', 'integer', 'min:1'],
+            'discount_value' => [
+                'required',
+                'integer',
+                'min:1',
+                $request->input('discount_type') === 'percentage' ? 'max:100' : 'max:100000000',
+            ],
             'reason' => ['nullable', 'string'],
             'is_active' => ['nullable', 'boolean'],
             'start_date' => ['nullable', 'date'],
@@ -472,8 +482,12 @@ class FinanceController extends Controller
     {
         Gate::authorize('create', FeeInvoice::class);
 
+        $validated = $request->validate([
+            'channel' => ['nullable', 'string', 'in:sms,email,whatsapp'],
+        ]);
+
         $invoice = FeeInvoice::with(['student.guardians', 'institution'])->findOrFail($invoiceId);
-        $channel = $request->input('channel', 'sms');
+        $channel = $validated['channel'] ?? 'sms';
 
         $result = $this->reminderAction->execute($invoice, $channel);
 

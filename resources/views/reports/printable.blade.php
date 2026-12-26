@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ \App\Support\DirectionHelper::forLocale() }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $report['title'] }} - {{ $institution->name }}</title>
     <style>
         body {
-            font-family: 'DejaVu Sans', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-family: 'Noto Sans Arabic', 'Noto Sans Ethiopic', 'DejaVu Sans', 'Segoe UI', Tahoma, sans-serif;
             color: #0f172a;
             margin: 0;
             padding: 30px;
@@ -41,7 +41,7 @@
             margin-top: 4px;
         }
         .report-title-box {
-            text-align: right;
+            text-align: end;
         }
         .report-title {
             font-size: 18px;
@@ -65,7 +65,7 @@
             background-color: #f1f5f9;
             color: #334155;
             font-weight: 700;
-            text-align: left;
+            text-align: start;
             padding: 9px 12px;
             border-bottom: 2px solid #cbd5e1;
             text-transform: uppercase;
@@ -111,33 +111,23 @@
             border: 1px solid #cbd5e1;
         }
         @media print {
-            body {
-                background: white;
-                padding: 0;
-            }
-            .report-wrapper {
-                border: none;
-                box-shadow: none;
-                padding: 0;
-                max-width: 100%;
-            }
-            .actions {
-                display: none;
-            }
+            body { background: white; padding: 0; }
+            .report-wrapper { border: none; box-shadow: none; padding: 0; max-width: 100%; }
+            .actions { display: none; }
         }
     </style>
 </head>
 <body>
     <div class="actions">
-        <button class="btn btn-outline" onclick="window.close()">Close</button>
-        <button class="btn" onclick="window.print()">Print / Save PDF</button>
+        <button class="btn btn-outline" onclick="window.close()">{{ __('app.common.close') }}</button>
+        <button class="btn" onclick="window.print()">{{ __('app.receipt.print_pdf') }}</button>
     </div>
 
     <div class="report-wrapper">
         <div class="header">
             <div>
                 <h1 class="institution-title">{{ $institution->name }}</h1>
-                <div class="institution-sub">
+                <div class="institution-sub" dir="ltr">
                     {{ $institution->contact['email'] ?? '' }}
                     @if(isset($institution->contact['phone'])) · {{ $institution->contact['phone'] }} @endif
                 </div>
@@ -145,9 +135,9 @@
             <div class="report-title-box">
                 <h2 class="report-title">{{ $report['title'] }}</h2>
                 @if(!empty($report['period']))
-                    <div class="period-badge">Period: {{ $report['period'] }}</div>
+                    <div class="period-badge">{{ __('app.receipt.period') }}: {{ $report['period'] }}</div>
                 @endif
-                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Total Records: {{ $report['count'] }}</div>
+                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">{{ __('app.receipt.total_records') }}: {{ $report['count'] }}</div>
             </div>
         </div>
 
@@ -169,7 +159,7 @@
                 @empty
                     <tr>
                         <td colspan="{{ count($report['headers']) }}" style="text-align: center; color: #94a3b8; padding: 24px;">
-                            No records found matching criteria.
+                            {{ __('app.receipt.no_records') }}
                         </td>
                     </tr>
                 @endforelse
@@ -177,8 +167,8 @@
         </table>
 
         <div class="footer">
-            <span>Generated on {{ now()->format('Y-m-d H:i') }}</span>
-            <span>Beyan Madrasa Management SaaS</span>
+            <span dir="ltr">{{ now()->format('Y-m-d H:i') }}</span>
+            <span>{{ __('app.madrasa_management') }}</span>
         </div>
     </div>
 </body>

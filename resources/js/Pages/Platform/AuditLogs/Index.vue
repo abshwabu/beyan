@@ -1,7 +1,8 @@
 <script setup>
-import { ref } from 'vue';
-import { router } from '@inertiajs/vue3';
+import { ref, computed } from 'vue';
+import { router, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/Layouts/PlatformLayout.vue';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
     logs: Object,
@@ -9,10 +10,23 @@ const props = defineProps({
     institutions: Array,
 });
 
+const page = usePage();
+const isSuperAdmin = computed(() => page.props.auth?.user?.role === 'platform_super_admin');
+
 const event = ref(props.filters?.event || '');
 const institutionId = ref(props.filters?.institution_id || '');
 const dateFrom = ref(props.filters?.date_from || '');
 const dateTo = ref(props.filters?.date_to || '');
+
+const exportUrl = computed(() => {
+    const params = new URLSearchParams();
+    if (event.value) params.set('event', event.value);
+    if (institutionId.value) params.set('institution_id', institutionId.value);
+    if (dateFrom.value) params.set('date_from', dateFrom.value);
+    if (dateTo.value) params.set('date_to', dateTo.value);
+    const qs = params.toString();
+    return qs ? `/platform/audit-logs/export?${qs}` : '/platform/audit-logs/export';
+});
 
 const applyFilters = () => {
     router.get('/platform/audit-logs', {
@@ -34,9 +48,9 @@ const applyFilters = () => {
                 <h1 class="text-2xl font-black text-slate-900 tracking-tight">System Audit Trail</h1>
                 <p class="text-xs text-slate-500 mt-0.5">Immutable record of administrator actions, lifecycle transitions, and support sessions.</p>
             </div>
-            <div>
+            <div v-if="isSuperAdmin">
                 <a
-                    href="/platform/audit-logs/export"
+                    :href="exportUrl"
                     class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold shadow-sm transition"
                 >
                     📥 Export CSV
@@ -99,9 +113,15 @@ const applyFilters = () => {
                                 {{ JSON.stringify(log.new_values) }}
                             </td>
                         </tr>
+                        <tr v-if="!logs.data?.length">
+                            <td colspan="6" class="px-5 py-10 text-center text-slate-400">
+                                No audit log entries match your filters.
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
+            <Pagination :links="logs.links" :from="logs.from" :to="logs.to" :total="logs.total" />
         </div>
     </PlatformLayout>
 </template>

@@ -114,8 +114,8 @@ class FeeInvoice extends Model
 
         $newStatus = match (true) {
             $this->status === 'void' => 'void',
+            $total <= 0 || $netPaid >= $total => 'paid',
             $netPaid <= 0 => 'unpaid',
-            $netPaid >= $total => 'paid',
             default => 'partial',
         };
 

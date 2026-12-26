@@ -10,6 +10,7 @@ use App\Domain\Academics\Models\ClassSession;
 use App\Domain\Academics\Models\Course;
 use App\Domain\Academics\Models\Term;
 use App\Domain\Academics\Services\SessionGeneratorService;
+use App\Domain\Academics\Services\TimetableConflictService;
 use App\Domain\Students\Models\Student;
 use App\Domain\Teachers\Models\Teacher;
 use App\Http\Controllers\Controller;
@@ -34,7 +35,12 @@ class ClassGroupController extends Controller
      */
     public function index(Request $request): Response|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:view') && ! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to view classes.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $classes = ClassGroup::where('institution_id', $institutionId)
             ->with(['course', 'teachers', 'activeEnrollments.student:id,full_name,student_code', 'term', 'schedules'])
@@ -127,14 +133,18 @@ class ClassGroupController extends Controller
     public function store(Request $request): RedirectResponse|JsonResponse
     {
         $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to create classes.');
+        }
+
         $institutionId = $user->institution_id;
         $timezone = $user->institution?->timezone ?? 'Africa/Addis_Ababa';
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'course_id' => ['required', 'string', 'exists:courses,id'],
-            'academic_term_id' => ['nullable', 'string'],
-            'teacher_id' => ['nullable', 'string', 'exists:teachers,id'],
+            'course_id' => ['required', 'string', Rule::exists('courses', 'id')->where('institution_id', $institutionId)],
+            'academic_term_id' => ['nullable', 'string', Rule::exists('terms', 'id')->where('institution_id', $institutionId)],
+            'teacher_id' => ['nullable', 'string', Rule::exists('teachers', 'id')->where('institution_id', $institutionId)],
             'type' => ['required', 'string', 'in:physical,online,hybrid'],
             'capacity' => ['required', 'integer', 'min:1', 'max:500'],
             'room' => ['nullable', 'string', 'max:100'],
@@ -193,15 +203,19 @@ class ClassGroupController extends Controller
     public function update(Request $request, string $id): RedirectResponse|JsonResponse
     {
         $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to update classes.');
+        }
+
         $institutionId = $user->institution_id;
         $timezone = $user->institution?->timezone ?? 'Africa/Addis_Ababa';
         $classGroup = ClassGroup::where('institution_id', $institutionId)->findOrFail($id);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'course_id' => ['required', 'string', 'exists:courses,id'],
-            'academic_term_id' => ['nullable', 'string'],
-            'teacher_id' => ['nullable', 'string', 'exists:teachers,id'],
+            'course_id' => ['required', 'string', Rule::exists('courses', 'id')->where('institution_id', $institutionId)],
+            'academic_term_id' => ['nullable', 'string', Rule::exists('terms', 'id')->where('institution_id', $institutionId)],
+            'teacher_id' => ['nullable', 'string', Rule::exists('teachers', 'id')->where('institution_id', $institutionId)],
             'type' => ['required', 'string', 'in:physical,online,hybrid'],
             'capacity' => ['required', 'integer', 'min:1', 'max:500'],
             'room' => ['nullable', 'string', 'max:100'],
@@ -226,13 +240,17 @@ class ClassGroupController extends Controller
                     'status' => $validated['status'],
                 ]);
 
-                if (! empty($validated['teacher_id'])) {
-                    $classGroup->teachers()->sync([
-                        $validated['teacher_id'] => [
-                            'institution_id' => $institutionId,
-                            'is_primary' => true,
-                        ],
-                    ]);
+                if ($request->has('teacher_id')) {
+                    if (! empty($validated['teacher_id'])) {
+                        $classGroup->teachers()->sync([
+                            $validated['teacher_id'] => [
+                                'institution_id' => $institutionId,
+                                'is_primary' => true,
+                            ],
+                        ]);
+                    } else {
+                        $classGroup->teachers()->detach();
+                    }
                 }
 
                 if ($request->has('schedule_days')) {
@@ -302,7 +320,12 @@ class ClassGroupController extends Controller
      */
     public function destroy(Request $request, string $id): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to delete classes.');
+        }
+
+        $institutionId = $user->institution_id;
         $classGroup = ClassGroup::where('institution_id', $institutionId)->findOrFail($id);
 
         if ($classGroup->activeEnrollments()->count() > 0) {
@@ -327,7 +350,12 @@ class ClassGroupController extends Controller
      */
     public function enrollStudent(Request $request, string $id): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to enroll students in classes.');
+        }
+
+        $institutionId = $user->institution_id;
         $classGroup = ClassGroup::where('institution_id', $institutionId)->findOrFail($id);
 
         $validated = $request->validate([
@@ -352,6 +380,36 @@ class ClassGroupController extends Controller
         if ($alreadyEnrolled) {
             throw ValidationException::withMessages([
                 'student_id' => ["{$student->full_name} is already enrolled in {$classGroup->name}."],
+            ]);
+        }
+
+        if ($classGroup->capacity && $classGroup->activeEnrollments()->count() >= $classGroup->capacity) {
+            throw ValidationException::withMessages([
+                'student_id' => ["{$classGroup->name} has reached its maximum capacity of {$classGroup->capacity} students."],
+            ]);
+        }
+
+        try {
+            $conflictService = app(TimetableConflictService::class);
+            $upcomingSessions = ClassSession::where('institution_id', $institutionId)
+                ->where('class_group_id', $classGroup->id)
+                ->where('scheduled_date', '>=', Carbon::today()->toDateString())
+                ->where('status', '!=', 'cancelled')
+                ->limit(30)
+                ->get();
+
+            foreach ($upcomingSessions as $session) {
+                $conflictService->assertNoStudentConflict(
+                    $institutionId,
+                    $student->id,
+                    Carbon::parse($session->start_time_utc),
+                    Carbon::parse($session->end_time_utc),
+                    $session->id
+                );
+            }
+        } catch (TimetableConflictException $e) {
+            throw ValidationException::withMessages([
+                'student_id' => [$e->getMessage()],
             ]);
         }
 
@@ -399,7 +457,12 @@ class ClassGroupController extends Controller
      */
     public function unenrollStudent(Request $request, string $id, string $studentId): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to unenroll students from classes.');
+        }
+
+        $institutionId = $user->institution_id;
         $classGroup = ClassGroup::where('institution_id', $institutionId)->findOrFail($id);
         $student = Student::where('institution_id', $institutionId)->findOrFail($studentId);
 

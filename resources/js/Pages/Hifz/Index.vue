@@ -1,5 +1,6 @@
 <script setup>
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import Pagination from '@/Components/Pagination.vue';
 
 const page = usePage();
 
@@ -22,7 +23,7 @@ const filterByType = (type) => {
 <template>
   <Head title="Qur'an & Hifz Entries - Beyan" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-6xl mx-auto space-y-6">
       <!-- Flash Notification -->
       <div
@@ -87,12 +88,18 @@ const filterByType = (type) => {
         >
           Manzil (Cycle Revision)
         </button>
+        <button
+          @click="filterByType('reading')"
+          :class="['px-3.5 py-2 rounded-xl border transition-all active:scale-[0.98]', filters.type === 'reading' ? 'bg-sky-600 text-white border-sky-600 shadow-sm' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50']"
+        >
+          Reading (Tilawah)
+        </button>
       </div>
 
       <!-- Entries Table -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden">
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border-collapse">
+          <table class="w-full text-start text-xs border-collapse">
             <thead>
               <tr class="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider">
                 <th class="p-3.5">Date</th>
@@ -101,12 +108,12 @@ const filterByType = (type) => {
                 <th class="p-3.5">Surah & Range</th>
                 <th class="p-3.5">Quality / Tajweed</th>
                 <th class="p-3.5">Teacher</th>
-                <th class="p-3.5 text-right">Actions</th>
+                <th class="p-3.5 text-end">Actions</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
               <tr v-for="entry in entries.data" :key="entry.id" class="hover:bg-slate-50/70 transition-colors">
-                <td class="p-3.5 text-slate-600 font-medium whitespace-nowrap">{{ entry.date }}</td>
+                <td class="p-3.5 text-slate-600 font-medium whitespace-nowrap">{{ entry.date?.slice(0, 10) }}</td>
                 <td class="p-3.5 font-bold text-slate-900">
                   <Link :href="route('hifz.student.profile', entry.student_id)" class="text-emerald-700 hover:text-emerald-800 hover:underline">
                     {{ entry.student?.full_name || entry.student?.name }}
@@ -132,7 +139,7 @@ const filterByType = (type) => {
                   <span class="text-slate-500 block text-[10px]">Tajweed: {{ entry.tajweed_rating }}</span>
                 </td>
                 <td class="p-3.5 text-slate-600 font-medium">{{ entry.teacher?.user?.name || 'N/A' }}</td>
-                <td class="p-3.5 text-right">
+                <td class="p-3.5 text-end">
                   <Link
                     :href="route('hifz.student.profile', entry.student_id)"
                     class="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:text-emerald-900 transition-colors"
@@ -148,6 +155,14 @@ const filterByType = (type) => {
               </tr>
             </tbody>
           </table>
+        </div>
+        <div v-if="entries.links && entries.links.length > 3" class="p-4 border-t border-slate-100">
+          <Pagination
+            :links="entries.links"
+            :from="entries.from"
+            :to="entries.to"
+            :total="entries.total"
+          />
         </div>
       </div>
     </div>

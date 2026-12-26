@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { Head, Link, useForm, router } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage, router } from '@inertiajs/vue3';
 
 const props = defineProps({
   student: {
@@ -112,10 +112,51 @@ const getAttendanceCellClass = (day) => {
   }
 };
 
+const page = usePage();
+const can = (perm) => {
+  if (page.props.auth?.user?.is_owner) return true;
+  return (page.props.auth?.permissions || []).includes(perm);
+};
+const canEdit = computed(() => can('students:edit'));
+const canDelete = computed(() => can('students:delete'));
+const canManageFees = computed(() => can('finance:manage-fees'));
+const currency = computed(() => page.props.tenant?.currency || 'ETB');
+
 const showStatusModal = ref(false);
 const showTransferModal = ref(false);
 const showUploadModal = ref(false);
 const showFeePlanModal = ref(false);
+const showDiscountModal = ref(false);
+
+const discountForm = useForm({
+  fee_plan_id: props.student.fee_plan_id || '',
+  discount_type: 'percentage',
+  value: 10,
+  reason: '',
+});
+
+const submitDiscount = () => {
+  const payload = {
+    ...discountForm.data(),
+    fee_plan_id: discountForm.fee_plan_id || null,
+    value: discountForm.discount_type === 'fixed' ? Math.round(Number(discountForm.value) * 100) : Number(discountForm.value),
+  };
+  discountForm
+    .transform(() => payload)
+    .post(route('finance.students.discounts.store', props.student.id), {
+      preserveScroll: true,
+      onSuccess: () => {
+        showDiscountModal.value = false;
+        discountForm.reset('reason');
+      },
+    });
+};
+
+const deleteStudent = () => {
+  if (confirm(`Are you sure you want to delete student "${props.student.full_name || props.student.name}"?`)) {
+    router.delete(route('students.delete', props.student.id));
+  }
+};
 
 const feePlanForm = useForm({
   fee_plan_id: props.student.fee_plan_id || '',
@@ -205,7 +246,7 @@ const getStatusBadgeClass = (s) => {
 <template>
   <Head :title="`${student.full_name || student.name} - Profile`" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-6xl mx-auto space-y-6">
       <!-- Breadcrumbs & Header -->
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -230,18 +271,21 @@ const getStatusBadgeClass = (s) => {
 
         <div class="flex flex-wrap gap-2">
           <button
+            v-if="canEdit"
             @click="showStatusModal = true"
             class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 active:scale-[0.98] transition-all"
           >
             Change Status
           </button>
           <button
+            v-if="canEdit"
             @click="showTransferModal = true"
             class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 active:scale-[0.98] transition-all"
           >
             Transfer Class
           </button>
           <button
+            v-if="canEdit"
             @click="showUploadModal = true"
             class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 active:scale-[0.98] transition-all"
           >
@@ -254,11 +298,20 @@ const getStatusBadgeClass = (s) => {
             <span>📖</span> Qur'an Profile
           </Link>
           <Link
+            v-if="canEdit"
             :href="route('students.edit', student.id)"
             class="px-4 py-2 rounded-xl bg-emerald-600 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 active:scale-[0.98] transition-all"
           >
             Edit Profile
           </Link>
+          <button
+            v-if="canDelete"
+            type="button"
+            @click="deleteStudent"
+            class="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 shadow-sm hover:bg-rose-100 active:scale-[0.98] transition-all"
+          >
+            Delete
+          </button>
         </div>
       </div>
 
@@ -292,7 +345,7 @@ const getStatusBadgeClass = (s) => {
               </div>
               <div class="pt-2 flex justify-between items-center gap-2">
                 <dt class="text-slate-500 font-medium">Tuition Fee Plan</dt>
-                <dd class="text-right">
+                <dd class="text-end">
                   <span v-if="student.fee_plan" class="font-bold text-slate-900 block">
                     {{ student.fee_plan.name }}
                     <span class="text-[11px] font-normal text-slate-500">
@@ -301,6 +354,7 @@ const getStatusBadgeClass = (s) => {
                   </span>
                   <span v-else class="text-slate-400 italic">Not assigned</span>
                   <button
+                    v-if="canEdit || canManageFees"
                     type="button"
                     @click="showFeePlanModal = true"
                     class="text-[11px] font-bold text-emerald-700 hover:underline mt-0.5"
@@ -309,7 +363,53 @@ const getStatusBadgeClass = (s) => {
                   </button>
                 </dd>
               </div>
+              <div v-if="student.contact?.phone" class="pt-2 flex justify-between">
+                <dt class="text-slate-500 font-medium">Phone</dt>
+                <dd class="font-mono text-slate-900 font-medium">{{ student.contact.phone }}</dd>
+              </div>
+              <div v-if="student.contact?.email" class="pt-2 flex justify-between">
+                <dt class="text-slate-500 font-medium">Email</dt>
+                <dd class="text-slate-900 font-medium">{{ student.contact.email }}</dd>
+              </div>
+              <div v-if="student.contact?.address" class="pt-2 flex justify-between gap-2">
+                <dt class="text-slate-500 font-medium shrink-0">Address</dt>
+                <dd class="text-slate-900 font-medium text-end">{{ student.contact.address }}</dd>
+              </div>
             </dl>
+          </div>
+
+          <!-- Discounts Card -->
+          <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200/90 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Scholarships & Discounts</h2>
+              <button
+                v-if="canManageFees"
+                type="button"
+                @click="showDiscountModal = true"
+                class="text-[11px] font-bold text-emerald-700 hover:underline"
+              >
+                + Add Discount
+              </button>
+            </div>
+            <div v-if="student.discounts && student.discounts.length > 0" class="space-y-2.5 text-xs">
+              <div
+                v-for="disc in student.discounts"
+                :key="disc.id"
+                class="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100 flex items-center justify-between gap-2"
+              >
+                <div>
+                  <div class="font-bold text-emerald-900">
+                    {{ disc.discount_type === 'percentage' ? `${disc.value}% Off` : `${((disc.value || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} ${currency} Off` }}
+                  </div>
+                  <div class="text-[11px] text-slate-600">{{ disc.reason || 'Tuition discount' }}</div>
+                  <div v-if="disc.fee_plan?.name" class="text-[10px] text-emerald-700 font-semibold">Plan: {{ disc.fee_plan.name }}</div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-white text-emerald-800 border border-emerald-200">
+                  {{ disc.is_active === false ? 'Inactive' : 'Active' }}
+                </span>
+              </div>
+            </div>
+            <div v-else class="text-xs text-slate-400 italic py-2">No discounts applied.</div>
           </div>
 
           <!-- Guardians Card -->
@@ -428,13 +528,13 @@ const getStatusBadgeClass = (s) => {
               <span class="text-xs text-slate-400">Never deleted • Effective dated</span>
             </div>
             <div class="overflow-x-auto">
-              <table class="min-w-full divide-y divide-slate-100 text-xs text-left">
+              <table class="min-w-full divide-y divide-slate-100 text-xs text-start">
                 <thead class="text-slate-600 font-bold bg-slate-50">
                   <tr>
                     <th class="py-2.5 px-3 rounded-l-lg">Class</th>
                     <th class="py-2.5 px-3">Start Date</th>
                     <th class="py-2.5 px-3">End Date</th>
-                    <th class="py-2.5 px-3 text-right rounded-r-lg">Status</th>
+                    <th class="py-2.5 px-3 text-end rounded-r-lg">Status</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -446,7 +546,7 @@ const getStatusBadgeClass = (s) => {
                     <td class="py-3 px-3 font-bold text-slate-900">{{ enr.class_group?.name || enr.class_name }}</td>
                     <td class="py-3 px-3 text-slate-600 font-medium">{{ enr.start_date }}</td>
                     <td class="py-3 px-3 text-slate-600 font-medium">{{ enr.end_date || 'Present' }}</td>
-                    <td class="py-3 px-3 text-right">
+                    <td class="py-3 px-3 text-end">
                       <span
                         :class="[
                           'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase',
@@ -491,6 +591,7 @@ const getStatusBadgeClass = (s) => {
                     Download
                   </a>
                   <button
+                    v-if="canEdit"
                     @click="deleteDoc(doc.id)"
                     class="text-rose-600 hover:text-rose-700 font-bold transition-colors"
                   >
@@ -535,6 +636,9 @@ const getStatusBadgeClass = (s) => {
       <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
         <h3 class="text-base font-bold text-slate-900">Change Student Status</h3>
         <form @submit.prevent="submitStatusChange" class="space-y-4">
+          <div v-if="Object.keys(statusForm.errors).length > 0" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5">
+            <p v-for="(msg, field) in statusForm.errors" :key="field" class="font-medium">{{ msg }}</p>
+          </div>
           <div>
             <label class="block text-xs font-bold text-slate-700">New Status</label>
             <select v-model="statusForm.status" class="mt-1 block w-full rounded-xl border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500">
@@ -610,6 +714,9 @@ const getStatusBadgeClass = (s) => {
       <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
         <h3 class="text-base font-bold text-slate-900">Upload Student Document</h3>
         <form @submit.prevent="submitUpload" class="space-y-4">
+          <div v-if="Object.keys(uploadForm.errors).length > 0" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5">
+            <p v-for="(msg, field) in uploadForm.errors" :key="field" class="font-medium">{{ msg }}</p>
+          </div>
           <div>
             <label class="block text-xs font-bold text-slate-700">Document Title</label>
             <input v-model="uploadForm.title" type="text" placeholder="e.g. Birth Certificate or Previous Madrasa Report" class="mt-1 block w-full rounded-xl border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500" />
@@ -654,6 +761,60 @@ const getStatusBadgeClass = (s) => {
           <div class="flex justify-end space-x-2 pt-2">
             <button type="button" @click="showFeePlanModal = false" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors">Cancel</button>
             <button type="submit" :disabled="feePlanForm.processing" class="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.98] transition-all shadow-sm">Save Fee Plan</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <!-- Add Student Discount Modal -->
+    <div v-if="showDiscountModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+      <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <h3 class="text-base font-bold text-slate-900">Add Scholarship / Fee Discount</h3>
+        <form @submit.prevent="submitDiscount" class="space-y-4">
+          <div v-if="Object.keys(discountForm.errors).length > 0" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5">
+            <p v-for="(msg, field) in discountForm.errors" :key="field" class="font-medium">{{ msg }}</p>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700">Apply to Fee Plan (Optional)</label>
+            <select v-model="discountForm.fee_plan_id" class="mt-1 block w-full rounded-xl border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500">
+              <option value="">All Fee Plans</option>
+              <option v-for="plan in feePlans" :key="plan.id" :value="plan.id">{{ plan.name }}</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700">Discount Type *</label>
+              <select v-model="discountForm.discount_type" class="mt-1 block w-full rounded-xl border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500">
+                <option value="percentage">Percentage (%)</option>
+                <option value="fixed">Fixed ({{ currency }})</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700">
+                Value * ({{ discountForm.discount_type === 'percentage' ? '1–100%' : currency }})
+              </label>
+              <input
+                v-model.number="discountForm.value"
+                type="number"
+                min="1"
+                :max="discountForm.discount_type === 'percentage' ? 100 : undefined"
+                step="0.01"
+                required
+                class="mt-1 block w-full rounded-xl border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500"
+              />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700">Reason</label>
+            <input
+              v-model="discountForm.reason"
+              type="text"
+              placeholder="e.g. Sibling discount / Orphan scholarship"
+              class="mt-1 block w-full rounded-xl border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500"
+            />
+          </div>
+          <div class="flex justify-end space-x-2 pt-2">
+            <button type="button" @click="showDiscountModal = false" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors">Cancel</button>
+            <button type="submit" :disabled="discountForm.processing" class="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.98] transition-all shadow-sm">Save Discount</button>
           </div>
         </form>
       </div>

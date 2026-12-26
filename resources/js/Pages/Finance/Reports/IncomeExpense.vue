@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 
 const props = defineProps({
   report: {
@@ -8,6 +8,9 @@ const props = defineProps({
     required: true,
   },
 });
+
+const page = usePage();
+const currency = computed(() => page.props.tenant?.currency || 'ETB');
 
 const startDate = ref(props.report.period.start_date);
 const endDate = ref(props.report.period.end_date);
@@ -21,8 +24,8 @@ const filterPeriod = () => {
 };
 
 const formatCurrency = (minorUnits) => {
-  if (minorUnits === null || minorUnits === undefined) return '0.00 ETB';
-  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ETB';
+  if (minorUnits === null || minorUnits === undefined) return `0.00 ${currency.value}`;
+  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + currency.value;
 };
 </script>
 

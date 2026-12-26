@@ -1,12 +1,19 @@
 <script setup>
-import { ref } from 'vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { computed, ref, watch } from 'vue';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 
 const props = defineProps({
   invoice: {
     type: Object,
     required: true,
   },
+});
+
+const page = usePage();
+const currency = computed(() => page.props.tenant?.currency || 'ETB');
+const canManageFees = computed(() => {
+  if (page.props.auth?.user?.is_owner) return true;
+  return (page.props.auth?.permissions || []).includes('finance:manage-fees');
 });
 
 const generateUuid = () => {
@@ -24,12 +31,27 @@ const paymentForm = useForm({
   notes: '',
 });
 
+const openPaymentModal = () => {
+  paymentForm.amount = props.invoice.balance_due ? Number((props.invoice.balance_due / 100).toFixed(2)) : 0;
+  paymentForm.idempotency_key = generateUuid();
+  paymentForm.clearErrors();
+  showPaymentModal.value = true;
+};
+
+watch(
+  () => props.invoice.balance_due,
+  (newBalance) => {
+    paymentForm.amount = newBalance ? Number((newBalance / 100).toFixed(2)) : 0;
+  }
+);
+
 const submitPayment = () => {
   paymentForm.post(route('finance.invoices.payments.store', props.invoice.id), {
     preserveScroll: true,
     onSuccess: () => {
       showPaymentModal.value = false;
       paymentForm.reset();
+      paymentForm.amount = props.invoice.balance_due ? Number((props.invoice.balance_due / 100).toFixed(2)) : 0;
       paymentForm.idempotency_key = generateUuid();
     },
   });
@@ -49,8 +71,9 @@ const reversalForm = useForm({
 
 const openReversalModal = (payment) => {
   selectedPayment.value = payment;
-  reversalForm.amount = payment.amount / 100;
+  reversalForm.amount = Number((payment.amount / 100).toFixed(2));
   reversalForm.idempotency_key = generateUuid();
+  reversalForm.clearErrors();
   showReversalModal.value = true;
 };
 
@@ -67,8 +90,8 @@ const submitReversal = () => {
 };
 
 const formatCurrency = (minorUnits) => {
-  if (minorUnits === null || minorUnits === undefined) return '0.00 ETB';
-  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ETB';
+  if (minorUnits === null || minorUnits === undefined) return `0.00 ${currency.value}`;
+  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + currency.value;
 };
 
 const getStatusBadge = (status) => {
@@ -113,7 +136,7 @@ const getStatusBadge = (status) => {
         <div class="flex gap-2">
           <button
             v-if="invoice.status !== 'paid' && invoice.status !== 'void'"
-            @click="showPaymentModal = true"
+            @click="openPaymentModal"
             class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow transition"
           >
             + Record Payment
@@ -148,30 +171,32 @@ const getStatusBadge = (status) => {
         <div class="p-4 bg-slate-50 border-b border-slate-200 font-bold text-xs text-slate-700 uppercase">
           Invoice Line Items
         </div>
-        <table class="w-full text-left text-xs border-collapse">
+        <div class="overflow-x-auto">
+          <table class="w-full text-start text-xs border-collapse">
           <thead>
             <tr class="text-slate-500 border-b border-slate-100">
               <th class="p-3">Description</th>
-              <th class="p-3 text-right">Base Amount</th>
-              <th class="p-3 text-right">Discount</th>
-              <th class="p-3 text-right">Final Amount</th>
+              <th class="p-3 text-end">Base Amount</th>
+              <th class="p-3 text-end">Discount</th>
+              <th class="p-3 text-end">Final Amount</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
             <tr v-for="item in invoice.items" :key="item.id">
               <td class="p-3 font-semibold text-slate-800">{{ item.description }}</td>
-              <td class="p-3 text-right">{{ formatCurrency(item.amount) }}</td>
-              <td class="p-3 text-right text-emerald-700">-{{ formatCurrency(item.discount_amount) }}</td>
-              <td class="p-3 text-right font-bold text-slate-900">{{ formatCurrency(item.final_amount) }}</td>
+              <td class="p-3 text-end">{{ formatCurrency(item.amount) }}</td>
+              <td class="p-3 text-end text-emerald-700">-{{ formatCurrency(item.discount_amount) }}</td>
+              <td class="p-3 text-end font-bold text-slate-900">{{ formatCurrency(item.final_amount) }}</td>
             </tr>
             <tr v-if="!invoice.items || invoice.items.length === 0">
               <td class="p-3 font-semibold text-slate-800">{{ invoice.title }}</td>
-              <td class="p-3 text-right">{{ formatCurrency(invoice.subtotal) }}</td>
-              <td class="p-3 text-right text-emerald-700">-{{ formatCurrency(invoice.discount_total) }}</td>
-              <td class="p-3 text-right font-bold text-slate-900">{{ formatCurrency(invoice.total_amount) }}</td>
+              <td class="p-3 text-end">{{ formatCurrency(invoice.subtotal) }}</td>
+              <td class="p-3 text-end text-emerald-700">-{{ formatCurrency(invoice.discount_total) }}</td>
+              <td class="p-3 text-end font-bold text-slate-900">{{ formatCurrency(invoice.total_amount) }}</td>
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
 
       <!-- Payments Ledger (Append-Only) -->
@@ -181,7 +206,8 @@ const getStatusBadge = (status) => {
           <span class="text-[10px] text-slate-500 italic">Immutable records · Corrections via refund/reversal</span>
         </div>
 
-        <table class="w-full text-left text-xs border-collapse">
+        <div class="overflow-x-auto">
+        <table class="w-full text-start text-xs border-collapse">
           <thead>
             <tr class="text-slate-500 border-b border-slate-100 font-bold">
               <th class="p-3">Receipt #</th>
@@ -189,9 +215,9 @@ const getStatusBadge = (status) => {
               <th class="p-3">Type</th>
               <th class="p-3">Method</th>
               <th class="p-3">Reference #</th>
-              <th class="p-3 text-right">Amount</th>
+              <th class="p-3 text-end">Amount</th>
               <th class="p-3">Recorded By</th>
-              <th class="p-3 text-right">Receipt / Actions</th>
+              <th class="p-3 text-end">Receipt / Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
@@ -210,11 +236,11 @@ const getStatusBadge = (status) => {
               </td>
               <td class="p-3 capitalize">{{ pmt.payment_method?.replace('_', ' ') }}</td>
               <td class="p-3 text-slate-500 font-mono">{{ pmt.reference_number || '-' }}</td>
-              <td class="p-3 text-right font-bold" :class="pmt.type === 'payment' ? 'text-emerald-700' : 'text-red-600'">
+              <td class="p-3 text-end font-bold" :class="pmt.type === 'payment' ? 'text-emerald-700' : 'text-red-600'">
                 {{ pmt.type === 'payment' ? '+' : '-' }}{{ formatCurrency(pmt.amount) }}
               </td>
               <td class="p-3 text-slate-600">{{ pmt.recorder?.name || 'Staff' }}</td>
-              <td class="p-3 text-right space-x-2">
+              <td class="p-3 text-end space-x-2">
                 <a
                   :href="route('finance.payments.receipt', pmt.id)"
                   target="_blank"
@@ -223,7 +249,7 @@ const getStatusBadge = (status) => {
                   Receipt 🖨️
                 </a>
                 <button
-                  v-if="pmt.type === 'payment'"
+                  v-if="pmt.type === 'payment' && canManageFees"
                   @click="openReversalModal(pmt)"
                   class="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-700 font-bold rounded text-[11px] transition"
                 >
@@ -238,6 +264,7 @@ const getStatusBadge = (status) => {
             </tr>
           </tbody>
         </table>
+        </div>
       </div>
 
       <!-- Record Payment Modal -->
@@ -247,8 +274,11 @@ const getStatusBadge = (status) => {
           <p class="text-xs text-slate-500">Invoice: {{ invoice.invoice_number }} · Balance: {{ formatCurrency(invoice.balance_due) }}</p>
 
           <form @submit.prevent="submitPayment" class="space-y-3">
+            <div v-if="Object.keys(paymentForm.errors).length > 0" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5">
+              <p v-for="(msg, field) in paymentForm.errors" :key="field" class="font-medium">{{ msg }}</p>
+            </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Amount (ETB)</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Amount ({{ currency }})</label>
               <input
                 type="number"
                 step="0.01"
@@ -312,8 +342,11 @@ const getStatusBadge = (status) => {
           <p class="text-xs text-slate-500">Original Payment: {{ selectedPayment?.payment_number }} ({{ formatCurrency(selectedPayment?.amount) }})</p>
 
           <form @submit.prevent="submitReversal" class="space-y-3">
+            <div v-if="Object.keys(reversalForm.errors).length > 0" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5">
+              <p v-for="(msg, field) in reversalForm.errors" :key="field" class="font-medium">{{ msg }}</p>
+            </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Refund Amount (ETB)</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Refund Amount ({{ currency }})</label>
               <input
                 type="number"
                 step="0.01"

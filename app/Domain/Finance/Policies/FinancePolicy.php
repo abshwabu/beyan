@@ -36,7 +36,7 @@ class FinancePolicy
 
         // Student viewing own fee invoice
         if ($user->hasRole('Student') && $invoice->student && $invoice->student->user_id === $user->id) {
-            return $user->can('finance:view-reports');
+            return true;
         }
 
         // Guardian viewing their child's fee invoice
@@ -44,7 +44,7 @@ class FinancePolicy
             $invoice->student->guardian_id === $user->id ||
             $invoice->student->guardians()->where('guardians.user_id', $user->id)->exists()
         )) {
-            return $user->can('finance:view-reports');
+            return true;
         }
 
         return false;
@@ -88,6 +88,14 @@ class FinancePolicy
     public function recordPayment(User $user): bool
     {
         return $user->can('finance:record-payment');
+    }
+
+    /**
+     * Determine if user can reverse or refund payments (restricted to Finance Managers / Owners / Admins / Accountants).
+     */
+    public function reversePayment(User $user): bool
+    {
+        return $user->can('finance:manage-fees');
     }
 
     /**

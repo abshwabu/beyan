@@ -105,7 +105,7 @@ const submit = () => {
 <template>
   <Head title="Qaida Fast Entry - Beyan" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-3xl mx-auto space-y-6">
       <!-- Breadcrumbs & Header -->
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -226,7 +226,7 @@ const submit = () => {
               type="button"
               @click="form.entry_type = 'new_lesson'"
               :class="[
-                'p-4 rounded-xl border text-left transition-all active:scale-[0.98]',
+                'p-4 rounded-xl border text-start transition-all active:scale-[0.98]',
                 form.entry_type === 'new_lesson'
                   ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20'
                   : 'bg-white border-slate-200 hover:bg-slate-50'
@@ -240,7 +240,7 @@ const submit = () => {
               type="button"
               @click="form.entry_type = 'revision'"
               :class="[
-                'p-4 rounded-xl border text-left transition-all active:scale-[0.98]',
+                'p-4 rounded-xl border text-start transition-all active:scale-[0.98]',
                 form.entry_type === 'revision'
                   ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-500/20'
                   : 'bg-white border-slate-200 hover:bg-slate-50'
@@ -254,7 +254,7 @@ const submit = () => {
               type="button"
               @click="form.entry_type = 'test'"
               :class="[
-                'p-4 rounded-xl border text-left transition-all active:scale-[0.98]',
+                'p-4 rounded-xl border text-start transition-all active:scale-[0.98]',
                 form.entry_type === 'test'
                   ? 'bg-indigo-50 border-indigo-500 ring-2 ring-indigo-500/20'
                   : 'bg-white border-slate-200 hover:bg-slate-50'

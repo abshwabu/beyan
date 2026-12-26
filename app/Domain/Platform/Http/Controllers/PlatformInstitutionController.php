@@ -2,20 +2,24 @@
 
 namespace App\Domain\Platform\Http\Controllers;
 
-use App\Domain\Auth\Models\User;
 use App\Domain\Finance\Models\Plan;
+use App\Domain\Institution\Actions\RegisterInstitutionAction;
 use App\Domain\Institution\Audit\Models\AuditLog;
+use App\Domain\Institution\Models\DemoRequest;
 use App\Domain\Institution\Models\Institution;
+use App\Domain\Platform\Models\PlatformSetting;
 use App\Domain\Platform\Models\Subscription;
 use App\Domain\Students\Models\Student;
+use App\Domain\Students\Models\StudentDocument;
 use App\Domain\Teachers\Models\Teacher;
 use App\Http\Controllers\Controller;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -23,12 +27,18 @@ use Inertia\Response;
 
 class PlatformInstitutionController extends Controller
 {
+    public function __construct(
+        protected RegisterInstitutionAction $registerInstitutionAction
+    ) {}
+
     /**
      * Searchable, filterable list of all institutions across the platform.
      */
     public function index(Request $request): Response|JsonResponse
     {
-        $query = Institution::query();
+        $query = $request->boolean('trashed')
+            ? Institution::onlyTrashed()
+            : Institution::query();
 
         // Search
         if ($search = $request->query('search')) {
@@ -68,7 +78,7 @@ class PlatformInstitutionController extends Controller
         }
 
         $institutions = $query->with(['users' => function ($q) {
-            $q->where('role', 'owner');
+            $q->whereIn('role', ['owner', 'Owner']);
         }])
             ->withCount('users')
             ->latest()
@@ -83,7 +93,7 @@ class PlatformInstitutionController extends Controller
 
         return Inertia::render('Platform/Institutions/Index', [
             'institutions' => $institutions,
-            'filters' => $request->only(['search', 'status', 'plan', 'mode', 'country', 'date_from', 'date_to']),
+            'filters' => $request->only(['search', 'status', 'plan', 'mode', 'country', 'date_from', 'date_to', 'trashed']),
             'plans' => $plans,
         ]);
     }
@@ -94,23 +104,32 @@ class PlatformInstitutionController extends Controller
     public function create(Request $request): Response
     {
         $plans = Plan::where('is_active', true)->orderBy('sort_order')->get();
+        $defaultTrialDays = Schema::hasTable('platform_settings')
+            ? (int) PlatformSetting::get('trial_days', 14)
+            : 14;
 
         return Inertia::render('Platform/Institutions/Create', [
             'plans' => $plans,
-            'prefill' => $request->only(['name', 'phone', 'email', 'mode']),
+            'defaultTrialDays' => $defaultTrialDays,
+            'prefill' => $request->only(['name', 'phone', 'email', 'mode', 'demo_request_id']),
         ]);
     }
 
     /**
-     * Store a manually created institution with owner credentials.
+     * Store a manually created institution with owner credentials, Spatie roles, AcademicYear, and Subscription.
      */
     public function store(Request $request): RedirectResponse
     {
+        $request->merge([
+            'slug' => Str::slug((string) ($request->input('slug') ?: $request->input('name'))),
+            'owner_email' => strtolower(trim((string) $request->input('owner_email'))),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'slug' => ['required', 'string', 'max:255', 'unique:institutions,slug'],
             'mode' => ['required', 'in:physical,online,hybrid'],
-            'timezone' => ['required', 'string'],
+            'timezone' => ['required', 'string', 'timezone:all'],
             'currency' => ['required', 'string', 'max:10'],
             'locale' => ['required', 'in:en,am,om,ar'],
             'country' => ['nullable', 'string', 'max:10'],
@@ -120,61 +139,43 @@ class PlatformInstitutionController extends Controller
             'owner_email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'owner_phone' => ['nullable', 'string', 'max:50'],
             'owner_password' => ['required', 'string', 'min:8'],
+            'demo_request_id' => ['nullable', 'string', 'exists:demo_requests,id'],
         ]);
 
-        $trialDays = (int) ($validated['trial_days'] ?? 14);
+        $result = $this->registerInstitutionAction->execute([
+            'institution_name' => $validated['name'],
+            'institution_slug' => $validated['slug'],
+            'mode' => $validated['mode'],
+            'timezone' => $validated['timezone'],
+            'currency' => $validated['currency'],
+            'locale' => $validated['locale'],
+            'country' => $validated['country'] ?? 'ET',
+            'subscription_plan' => $validated['subscription_plan'],
+            'trial_days' => $validated['trial_days'] ?? null,
+            'owner_name' => $validated['owner_name'],
+            'owner_email' => $validated['owner_email'],
+            'owner_phone' => $validated['owner_phone'] ?? null,
+            'owner_password' => $validated['owner_password'],
+        ]);
 
-        $institution = DB::transaction(function () use ($validated, $trialDays) {
-            $endsAt = Carbon::now()->addDays($trialDays);
+        $institution = $result['institution'];
+        $owner = $result['user'];
 
-            /** @var Institution $inst */
-            $inst = Institution::create([
-                'name' => $validated['name'],
-                'slug' => Str::slug($validated['slug']),
-                'mode' => $validated['mode'],
-                'timezone' => $validated['timezone'],
-                'currency' => $validated['currency'],
-                'locale' => $validated['locale'],
-                'country' => $validated['country'] ?? 'ET',
-                'status' => 'active',
-                'subscription_plan' => $validated['subscription_plan'],
-                'subscription_ends_at' => $endsAt,
+        $institution->recordAudit('institution_created_manually', null, [
+            'name' => $institution->name,
+            'slug' => $institution->slug,
+            'owner_email' => $owner->email,
+            'plan' => $institution->subscription_plan,
+        ]);
+
+        if (! empty($validated['demo_request_id'])) {
+            DemoRequest::where('id', $validated['demo_request_id'])->update([
+                'status' => 'closed',
+                'notes' => trim("Converted to institution: {$institution->name} ({$institution->slug})"),
             ]);
+        }
 
-            // Owner User
-            $owner = User::create([
-                'institution_id' => $inst->id,
-                'name' => $validated['owner_name'],
-                'email' => $validated['owner_email'],
-                'phone' => $validated['owner_phone'] ?? null,
-                'role' => 'owner',
-                'password' => Hash::make($validated['owner_password']),
-                'email_verified_at' => Carbon::now(),
-            ]);
-
-            // Initial subscription
-            $plan = Plan::where('slug', $validated['subscription_plan'])->first();
-
-            Subscription::create([
-                'institution_id' => $inst->id,
-                'plan_id' => $plan?->id,
-                'billing_cycle' => 'monthly',
-                'status' => ($validated['subscription_plan'] === 'trial') ? 'trial' : 'active',
-                'starts_at' => Carbon::now(),
-                'ends_at' => $endsAt,
-                'trial_ends_at' => ($validated['subscription_plan'] === 'trial') ? $endsAt : null,
-                'grace_days' => 7,
-            ]);
-
-            $inst->recordAudit('institution_created_manually', null, [
-                'name' => $inst->name,
-                'slug' => $inst->slug,
-                'owner_email' => $owner->email,
-                'plan' => $inst->subscription_plan,
-            ]);
-
-            return $inst;
-        });
+        Cache::forget('platform_dashboard_stats');
 
         return redirect()->route('platform.institutions.show', $institution->id)
             ->with('success', "Institution '{$institution->name}' created successfully.");
@@ -188,7 +189,7 @@ class PlatformInstitutionController extends Controller
     {
         /** @var Institution $institution */
         $institution = Institution::with([
-            'users' => fn ($q) => $q->where('role', 'owner'),
+            'users' => fn ($q) => $q->whereIn('role', ['owner', 'Owner']),
             'latestSubscription.plan',
             'platformPayments' => fn ($q) => $q->latest()->take(10),
         ])->findOrFail($id);
@@ -204,6 +205,10 @@ class PlatformInstitutionController extends Controller
             ->where('institution_id', $institution->id)
             ->count();
 
+        $storageBytes = (int) StudentDocument::withoutInstitutionScope()
+            ->where('institution_id', $institution->id)
+            ->sum('file_size');
+
         // Recent audit events for this institution
         $auditLogs = AuditLog::with('user')
             ->where('institution_id', $institution->id)
@@ -211,13 +216,16 @@ class PlatformInstitutionController extends Controller
             ->take(15)
             ->get();
 
+        $plans = Plan::where('is_active', true)->orderBy('sort_order')->get();
+
         $data = [
             'institution' => $institution,
             'owner' => $owner,
+            'plans' => $plans,
             'usage' => [
                 'student_count' => $studentCount,
                 'teacher_count' => $teacherCount,
-                'storage_used_bytes' => 1024 * 1024 * 2, // Estimated storage
+                'storage_used_bytes' => $storageBytes,
             ],
             'auditLogs' => $auditLogs,
         ];
@@ -250,11 +258,15 @@ class PlatformInstitutionController extends Controller
     {
         $institution = Institution::findOrFail($id);
 
+        $request->merge([
+            'slug' => Str::slug((string) ($request->input('slug') ?: $request->input('name'))),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'slug' => ['required', 'string', 'max:255', Rule::unique('institutions', 'slug')->ignore($institution->id)],
             'mode' => ['required', 'in:physical,online,hybrid'],
-            'timezone' => ['required', 'string'],
+            'timezone' => ['required', 'string', 'timezone:all'],
             'currency' => ['required', 'string', 'max:10'],
             'locale' => ['required', 'in:en,am,om,ar'],
             'country' => ['nullable', 'string', 'max:10'],
@@ -264,6 +276,7 @@ class PlatformInstitutionController extends Controller
 
         $institution->update($validated);
         $institution->recordAudit('institution_updated', $oldValues, $validated);
+        Cache::forget('platform_dashboard_stats');
 
         return redirect()->route('platform.institutions.show', $institution->id)
             ->with('success', "Institution '{$institution->name}' updated.");
@@ -286,6 +299,8 @@ class PlatformInstitutionController extends Controller
                 'reason' => $reason,
             ]);
         });
+
+        Cache::forget('platform_dashboard_stats');
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -310,6 +325,8 @@ class PlatformInstitutionController extends Controller
             $institution->recordAudit('status_changed', ['status' => $oldStatus], ['status' => 'active']);
         });
 
+        Cache::forget('platform_dashboard_stats');
+
         if ($request->wantsJson()) {
             return response()->json([
                 'message' => "Institution '{$institution->name}' activated successfully.",
@@ -321,7 +338,7 @@ class PlatformInstitutionController extends Controller
     }
 
     /**
-     * Extend institution trial period.
+     * Extend institution trial period without falsely converting trial status to paid active.
      */
     public function extendTrial(Request $request, string $id): RedirectResponse
     {
@@ -347,9 +364,15 @@ class PlatformInstitutionController extends Controller
             ]);
 
             if ($subscription = $institution->latestSubscription) {
+                $nextStatus = ($subscription->status === 'trial' || $institution->subscription_plan === 'trial')
+                    ? 'trial'
+                    : 'active';
+
                 $subscription->update([
                     'ends_at' => $newEndsAt,
-                    'status' => 'active',
+                    'trial_ends_at' => $nextStatus === 'trial' ? $newEndsAt : $subscription->trial_ends_at,
+                    'status' => $nextStatus,
+                    'reminder_history' => [],
                 ]);
             }
 
@@ -361,22 +384,27 @@ class PlatformInstitutionController extends Controller
             ]);
         });
 
+        Cache::forget('platform_dashboard_stats');
+
         return back()->with('success', "Trial extended by {$days} days for '{$institution->name}'.");
     }
 
     /**
-     * Change institution subscription plan.
+     * Change institution subscription plan (upserting subscription row if missing).
      */
     public function updatePlan(Request $request, string $id): RedirectResponse|JsonResponse
     {
         $validated = $request->validate([
-            'subscription_plan' => ['required', 'string'],
+            'subscription_plan' => ['required', 'string', 'max:50'],
             'subscription_ends_at' => ['nullable', 'date'],
         ]);
 
         $institution = Institution::findOrFail($id);
+        $defaultGraceDays = Schema::hasTable('platform_settings')
+            ? (int) PlatformSetting::get('default_grace_days', 7)
+            : 7;
 
-        DB::transaction(function () use ($institution, $validated) {
+        DB::transaction(function () use ($institution, $validated, $defaultGraceDays) {
             $oldPlan = [
                 'subscription_plan' => $institution->subscription_plan,
                 'subscription_ends_at' => $institution->subscription_ends_at?->toIso8601String(),
@@ -385,16 +413,34 @@ class PlatformInstitutionController extends Controller
             $institution->update($validated);
 
             $plan = Plan::where('slug', $validated['subscription_plan'])->first();
+            $endsAt = ! empty($validated['subscription_ends_at'])
+                ? Carbon::parse($validated['subscription_ends_at'])
+                : ($institution->subscription_ends_at ?? Carbon::now()->addDays(30));
 
             if ($subscription = $institution->latestSubscription) {
                 $subscription->update([
                     'plan_id' => $plan?->id,
-                    'ends_at' => ! empty($validated['subscription_ends_at']) ? Carbon::parse($validated['subscription_ends_at']) : $subscription->ends_at,
+                    'ends_at' => $endsAt,
+                    'status' => $validated['subscription_plan'] === 'trial' ? 'trial' : 'active',
+                    'reminder_history' => [],
+                ]);
+            } else {
+                Subscription::create([
+                    'institution_id' => $institution->id,
+                    'plan_id' => $plan?->id,
+                    'billing_cycle' => 'monthly',
+                    'status' => $validated['subscription_plan'] === 'trial' ? 'trial' : 'active',
+                    'starts_at' => Carbon::now(),
+                    'ends_at' => $endsAt,
+                    'trial_ends_at' => $validated['subscription_plan'] === 'trial' ? $endsAt : null,
+                    'grace_days' => $defaultGraceDays,
                 ]);
             }
 
             $institution->recordAudit('plan_updated', $oldPlan, $validated);
         });
+
+        Cache::forget('platform_dashboard_stats');
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -418,7 +464,27 @@ class PlatformInstitutionController extends Controller
             $institution->delete();
         });
 
+        Cache::forget('platform_dashboard_stats');
+
         return redirect()->route('platform.institutions.index')
             ->with('success', "Institution '{$institution->name}' has been soft-deleted.");
+    }
+
+    /**
+     * Restore a soft-deleted institution.
+     */
+    public function restore(Request $request, string $id): RedirectResponse
+    {
+        $institution = Institution::onlyTrashed()->findOrFail($id);
+
+        DB::transaction(function () use ($institution) {
+            $institution->restore();
+            $institution->recordAudit('institution_restored', null, ['name' => $institution->name]);
+        });
+
+        Cache::forget('platform_dashboard_stats');
+
+        return redirect()->route('platform.institutions.show', $institution->id)
+            ->with('success', "Institution '{$institution->name}' has been restored.");
     }
 }

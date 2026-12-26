@@ -14,10 +14,15 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call([
+        $seeders = [
             QuranReferenceSeeder::class,
             PlanSeeder::class,
-            DemoInstitutionsSeeder::class,
-        ]);
+        ];
+
+        if (! app()->isProduction()) {
+            $seeders[] = DemoInstitutionsSeeder::class;
+        }
+
+        $this->call($seeders);
     }
 }

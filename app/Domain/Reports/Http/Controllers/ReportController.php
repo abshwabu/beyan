@@ -28,7 +28,7 @@ class ReportController extends Controller
     {
         $this->authorizeReportsAccess();
 
-        $availableReports = [
+        $allReports = [
             [
                 'id' => 'students',
                 'title' => 'Student Directory',
@@ -67,6 +67,11 @@ class ReportController extends Controller
             ],
         ];
 
+        $availableReports = array_values(array_filter(
+            $allReports,
+            fn (array $report) => $this->canAccessReportType($report['id'])
+        ));
+
         return Inertia::render('Reports/Index', [
             'reports' => $availableReports,
         ]);
@@ -77,7 +82,7 @@ class ReportController extends Controller
      */
     public function show(Request $request, string $type): Response|JsonResponse
     {
-        $this->authorizeReportsAccess();
+        $this->authorizeReportsAccess($type);
 
         $institution = $this->resolveInstitution($request);
 
@@ -99,7 +104,7 @@ class ReportController extends Controller
      */
     public function export(Request $request, string $type): StreamedResponse|HttpResponse|JsonResponse
     {
-        $this->authorizeReportsAccess();
+        $this->authorizeReportsAccess($type);
 
         $institution = $this->resolveInstitution($request);
 
@@ -133,16 +138,57 @@ class ReportController extends Controller
         return $institution;
     }
 
-    /**
-     * Authorize access to reports.
-     */
-    protected function authorizeReportsAccess(): void
+    protected function canAccessReportType(string $type): bool
     {
         $user = request()->user();
 
-        // Owner, Admin, Academic Coordinator, Accountant can view reports
-        if ($user && ($user->can('finance:view-reports') || $user->can('students:view'))) {
-            return;
+        if (! $user) {
+            return false;
+        }
+
+        if ($user->isOwner() || $user->hasRole('Admin')) {
+            return true;
+        }
+
+        return match ($type) {
+            'students' => $user->can('students:view'),
+            'teachers' => $user->can('users:view') || $user->can('academics:manage'),
+            'attendance' => $user->can('attendance:view'),
+            'hifz' => $user->can('hifz:view'),
+            'payments' => $user->can('finance:view') && $user->can('finance:view-reports'),
+            'classes' => $user->can('academics:view') && ($user->can('academics:manage') || $user->can('students:view')),
+            default => false,
+        };
+    }
+
+    /**
+     * Authorize access to reports (globally or for a specific report type).
+     */
+    protected function authorizeReportsAccess(?string $type = null): void
+    {
+        $user = request()->user();
+
+        if (! $user) {
+            abort(403, 'Unauthorized to view institution reports.');
+        }
+
+        if ($type !== null) {
+            if (! in_array($type, ['students', 'teachers', 'attendance', 'hifz', 'payments', 'classes'], true)) {
+                abort(404, "Report type '{$type}' not supported.");
+            }
+
+            if ($this->canAccessReportType($type)) {
+                return;
+            }
+
+            abort(403, 'Unauthorized to view this report.');
+        }
+
+        // At least one report type must be accessible
+        foreach (['students', 'teachers', 'attendance', 'hifz', 'payments', 'classes'] as $reportType) {
+            if ($this->canAccessReportType($reportType)) {
+                return;
+            }
         }
 
         abort(403, 'Unauthorized to view institution reports.');

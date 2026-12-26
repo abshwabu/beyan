@@ -1,6 +1,8 @@
 <?php
 
 use App\Domain\Institution\Tenancy\ResolveTenantInstitution;
+use App\Domain\Platform\Http\Middleware\CheckImpersonationExpiry;
+use App\Domain\Platform\Http\Middleware\CheckMaintenanceMode;
 use App\Domain\Platform\Http\Middleware\EnsurePlatformAdmin;
 use App\Domain\Platform\Http\Middleware\EnsurePlatformSuperAdminOnly;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -23,8 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'platform.super' => EnsurePlatformSuperAdminOnly::class,
         ]);
         $middleware->web(append: [
+            CheckImpersonationExpiry::class,
             SetLocale::class,
-            ResolveTenantInstitution::class,
+            CheckMaintenanceMode::class,
             HandleInertiaRequests::class,
         ]);
     })

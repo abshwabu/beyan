@@ -15,11 +15,34 @@ const props = defineProps({
 
 const page = usePage();
 const user = computed(() => page.props.auth?.user);
+const currency = computed(() => props.institution?.currency || page.props.tenant?.currency || 'ETB');
 
 const formatCurrency = (minorUnits) => {
-  if (!minorUnits) return '0.00 ETB';
-  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (props.institution?.currency || 'ETB');
+  if (!minorUnits) return `0.00 ${currency.value}`;
+  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + currency.value;
 };
+
+const formatSessionTime = (session) => {
+  if (session.formatted_time_range) return session.formatted_time_range;
+  if (session.local_start_time && session.local_end_time) {
+    return `${session.local_start_time} - ${session.local_end_time}`;
+  }
+  const tz = props.institution?.timezone || 'UTC';
+  const fmt = (iso) => {
+    if (!iso) return '';
+    try {
+      return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(new Date(iso));
+    } catch {
+      return String(iso).slice(11, 16);
+    }
+  };
+  return `${fmt(session.start_time)} - ${fmt(session.end_time)}`;
+};
+
+const showOnboarding = computed(() => {
+  if (!props.admin_metrics) return false;
+  return (props.admin_metrics.active_students_count || 0) === 0 || (props.admin_metrics.active_classes_count || 0) === 0;
+});
 </script>
 
 <template>
@@ -30,6 +53,59 @@ const formatCurrency = (minorUnits) => {
       <!-- Flash Notification -->
       <div v-if="page.props.flash?.success" class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
         ✓ {{ page.props.flash.success }}
+      </div>
+
+      <!-- Academic Context Header -->
+      <div v-if="currentYear || currentTerm" class="flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-2xs text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-bold text-slate-800">{{ institution?.name || page.props.tenant?.name }}</span>
+          <span v-if="currentYear" class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+            📅 {{ currentYear.name }}
+          </span>
+          <span v-if="currentTerm" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
+            {{ currentTerm.name }}
+          </span>
+        </div>
+        <Link :href="route('academic-years.index')" class="font-bold text-emerald-700 hover:underline">
+          Academic Calendar →
+        </Link>
+      </div>
+
+      <!-- Compact Onboarding Checklist for New Madrasas -->
+      <div v-if="showOnboarding" class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-5 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-emerald-950">Get Started with Your Madrasa Workspace</h2>
+            <p class="text-xs text-emerald-800">Complete these quick setup steps to begin taking attendance and logging Qur'an progress.</p>
+          </div>
+          <Link :href="route('settings.institution.edit')" class="text-xs font-bold text-emerald-800 hover:underline self-start sm:self-auto">
+            Institution Settings →
+          </Link>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <Link :href="route('courses.index')" class="p-3 rounded-xl bg-white border border-emerald-200/80 hover:border-emerald-400 transition flex items-center justify-between">
+            <span class="font-semibold text-slate-800">1. Review Courses</span>
+            <span class="text-emerald-700 font-bold">→</span>
+          </Link>
+          <Link :href="route('classes.index')" class="p-3 rounded-xl bg-white border border-emerald-200/80 hover:border-emerald-400 transition flex items-center justify-between">
+            <span class="font-semibold text-slate-800">2. Create Class Groups</span>
+            <span class="font-bold" :class="(admin_metrics?.active_classes_count || 0) > 0 ? 'text-emerald-600' : 'text-amber-600'">
+              {{ (admin_metrics?.active_classes_count || 0) > 0 ? '✓' : '→' }}
+            </span>
+          </Link>
+          <Link :href="route('staff.index')" class="p-3 rounded-xl bg-white border border-emerald-200/80 hover:border-emerald-400 transition flex items-center justify-between">
+            <span class="font-semibold text-slate-800">3. Invite Teachers</span>
+            <span class="font-bold" :class="(admin_metrics?.active_teachers_count || 0) > 0 ? 'text-emerald-600' : 'text-amber-600'">
+              {{ (admin_metrics?.active_teachers_count || 0) > 0 ? '✓' : '→' }}
+            </span>
+          </Link>
+          <Link :href="route('students.create')" class="p-3 rounded-xl bg-white border border-emerald-200/80 hover:border-emerald-400 transition flex items-center justify-between">
+            <span class="font-semibold text-slate-800">4. Register Students</span>
+            <span class="font-bold" :class="(admin_metrics?.active_students_count || 0) > 0 ? 'text-emerald-600' : 'text-amber-600'">
+              {{ (admin_metrics?.active_students_count || 0) > 0 ? '✓' : '→' }}
+            </span>
+          </Link>
+        </div>
       </div>
 
       <!-- TEACHER VIEW (If teacher or teacher-only) -->
@@ -73,7 +149,7 @@ const formatCurrency = (minorUnits) => {
                 <div>
                   <div class="text-sm font-bold text-slate-900">{{ session.class_name }}</div>
                   <div class="text-xs text-slate-500">
-                    {{ session.course_name }} · {{ session.start_time?.slice(11, 16) }} - {{ session.end_time?.slice(11, 16) }} UTC
+                    {{ session.course_name }} · {{ formatSessionTime(session) }}
                   </div>
                 </div>
 
@@ -215,7 +291,7 @@ const formatCurrency = (minorUnits) => {
                   <div class="font-bold text-slate-900">{{ session.class_name }} ({{ session.course_name }})</div>
                   <div class="text-slate-500 mt-0.5">Teacher: {{ session.teacher_name }}</div>
                 </div>
-                <div class="text-right">
+                <div class="text-end">
                   <span
                     :class="[
                       'px-2 py-0.5 rounded text-[10px] font-bold uppercase',

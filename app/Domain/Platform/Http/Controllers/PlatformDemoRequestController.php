@@ -58,6 +58,7 @@ class PlatformDemoRequestController extends Controller
             'phone' => $demoRequest->phone,
             'email' => $demoRequest->email,
             'mode' => $demoRequest->mode,
+            'demo_request_id' => $demoRequest->id,
         ]);
     }
 }

@@ -1,19 +1,41 @@
 <script setup>
-import { ref } from 'vue';
-import { useForm, router, Link } from '@inertiajs/vue3';
+import { ref, computed } from 'vue';
+import { useForm, router, Link, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/Layouts/PlatformLayout.vue';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
     payments: Object,
     filters: Object,
     institutions: Array,
+    plans: {
+        type: Array,
+        default: () => [],
+    },
     totalCompleted: Number,
+    totalsByCurrency: {
+        type: Object,
+        default: () => ({}),
+    },
 });
+
+const page = usePage();
+const isSuperAdmin = computed(() => page.props.auth?.user?.role === 'platform_super_admin');
 
 const method = ref(props.filters?.method || '');
 const status = ref(props.filters?.status || '');
 const dateFrom = ref(props.filters?.date_from || '');
 const dateTo = ref(props.filters?.date_to || '');
+
+const exportUrl = computed(() => {
+    const params = new URLSearchParams();
+    if (method.value) params.set('method', method.value);
+    if (status.value) params.set('status', status.value);
+    if (dateFrom.value) params.set('date_from', dateFrom.value);
+    if (dateTo.value) params.set('date_to', dateTo.value);
+    const qs = params.toString();
+    return qs ? `/platform/payments/export?${qs}` : '/platform/payments/export';
+});
 
 const applyFilters = () => {
     router.get('/platform/payments', {
@@ -31,6 +53,7 @@ const applyFilters = () => {
 const paymentModalOpen = ref(false);
 const form = useForm({
     institution_id: props.institutions?.[0]?.id || '',
+    plan_id: '',
     amount_major: 1400,
     currency: 'ETB',
     method: 'bank_transfer',
@@ -42,7 +65,9 @@ const form = useForm({
 
 const openRecordModal = () => {
     form.reset();
+    form.clearErrors();
     form.institution_id = props.institutions?.[0]?.id || '';
+    form.plan_id = '';
     form.amount_major = 1400;
     form.currency = 'ETB';
     form.method = 'bank_transfer';
@@ -62,19 +87,20 @@ const submitPayment = () => {
 // Reverse Payment Modal
 const reverseModalOpen = ref(false);
 const activePayment = ref(null);
-const reverseReason = ref('');
+const reverseForm = useForm({
+    reason: '',
+});
 
 const openReverseModal = (p) => {
     activePayment.value = p;
-    reverseReason.value = '';
+    reverseForm.reset();
+    reverseForm.clearErrors();
     reverseModalOpen.value = true;
 };
 
 const confirmReverse = () => {
     if (!activePayment.value) return;
-    router.post(`/platform/payments/${activePayment.value.id}/reverse`, {
-        reason: reverseReason.value,
-    }, {
+    reverseForm.post(`/platform/payments/${activePayment.value.id}/reverse`, {
         onSuccess: () => {
             reverseModalOpen.value = false;
         },
@@ -89,9 +115,9 @@ const confirmReverse = () => {
                 <h1 class="text-2xl font-black text-slate-900 tracking-tight">Subscription Payments Ledger</h1>
                 <p class="text-xs text-slate-500 mt-0.5">Record and reconcile manual cash, CBE bank transfer, and Telebirr receipts.</p>
             </div>
-            <div class="flex items-center gap-3">
+            <div v-if="isSuperAdmin" class="flex items-center gap-3">
                 <a
-                    href="/platform/payments/export"
+                    :href="exportUrl"
                     class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold shadow-sm transition"
                 >
                     📥 Export Excel (CSV)
@@ -200,7 +226,7 @@ const confirmReverse = () => {
                                     Receipt 🖨️
                                 </a>
                                 <button
-                                    v-if="p.status === 'completed'"
+                                    v-if="isSuperAdmin && p.status === 'completed'"
                                     @click="openReverseModal(p)"
                                     type="button"
                                     class="px-2 py-1 bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold rounded-lg"
@@ -209,9 +235,15 @@ const confirmReverse = () => {
                                 </button>
                             </td>
                         </tr>
+                        <tr v-if="!payments.data?.length">
+                            <td colspan="8" class="px-5 py-10 text-center text-slate-400">
+                                No subscription payments match the current filters.
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
+            <Pagination :links="payments.links" :from="payments.from" :to="payments.to" :total="payments.total" />
         </div>
 
         <!-- Record Payment Modal -->
@@ -228,12 +260,25 @@ const confirmReverse = () => {
                         <select v-model="form.institution_id" required class="w-full px-3 py-2 border border-slate-300 rounded-xl">
                             <option v-for="inst in institutions" :key="inst.id" :value="inst.id">{{ inst.name }}</option>
                         </select>
+                        <p v-if="form.errors.institution_id" class="text-rose-600 mt-1">{{ form.errors.institution_id }}</p>
+                    </div>
+
+                    <div v-if="plans?.length">
+                        <label class="block font-bold text-slate-700 uppercase mb-1">Assign / Upgrade Plan (optional)</label>
+                        <select v-model="form.plan_id" class="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                            <option value="">Keep current plan</option>
+                            <option v-for="plan in plans" :key="plan.id" :value="plan.id">
+                                {{ plan.name }} — {{ (plan.monthly_price / 100).toLocaleString() }} {{ plan.currency }}/mo
+                            </option>
+                        </select>
+                        <p v-if="form.errors.plan_id" class="text-rose-600 mt-1">{{ form.errors.plan_id }}</p>
                     </div>
 
                     <div class="grid grid-cols-2 gap-4">
                         <div>
-                            <label class="block font-bold text-slate-700 uppercase mb-1">Amount Paid (ETB) *</label>
+                            <label class="block font-bold text-slate-700 uppercase mb-1">Amount Paid *</label>
                             <input v-model.number="form.amount_major" type="number" required min="1" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                            <p v-if="form.errors.amount_major" class="text-rose-600 mt-1">{{ form.errors.amount_major }}</p>
                         </div>
                         <div>
                             <label class="block font-bold text-slate-700 uppercase mb-1">Billing Cycle *</label>
@@ -288,12 +333,13 @@ const confirmReverse = () => {
                     Reversals are append-only. Please provide an audit reason for cancelling this payment.
                 </p>
                 <div class="mb-4 text-xs">
-                    <label class="block font-bold text-slate-700 uppercase mb-1">Reversal Reason *</label>
-                    <textarea v-model="reverseReason" rows="3" required placeholder="e.g. Bank chargeback / incorrect slip..." class="w-full px-3 py-2 border border-slate-300 rounded-xl"></textarea>
+                    <label class="block font-bold text-slate-700 uppercase mb-1">Reversal Reason (min 5 chars) *</label>
+                    <textarea v-model="reverseForm.reason" rows="3" required placeholder="e.g. Bank chargeback / incorrect slip..." class="w-full px-3 py-2 border border-slate-300 rounded-xl"></textarea>
+                    <p v-if="reverseForm.errors.reason" class="text-rose-600 mt-1">{{ reverseForm.errors.reason }}</p>
                 </div>
                 <div class="flex justify-end gap-2">
                     <button @click="reverseModalOpen = false" type="button" class="px-3 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl">Cancel</button>
-                    <button @click="confirmReverse" type="button" class="px-4 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl hover:bg-rose-700">Confirm Reversal</button>
+                    <button @click="confirmReverse" :disabled="reverseForm.processing" type="button" class="px-4 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl hover:bg-rose-700 disabled:opacity-50">Confirm Reversal</button>
                 </div>
             </div>
         </div>

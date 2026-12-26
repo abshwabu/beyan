@@ -15,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -41,10 +42,22 @@ class HifzController extends Controller
             ->orderByDesc('date')
             ->orderByDesc('created_at');
 
-        // Scope to assigned students if teacher
-        if ($user->isTeacher() && ! $user->can('hifz:view')) {
-            $assignedStudentIds = $user->assignedStudents()->pluck('students.id');
-            $query->whereIn('student_id', $assignedStudentIds);
+        // Scope entries for users without institution-wide hifz:view permission
+        if (! $user->can('hifz:view')) {
+            if ($user->isTeacher()) {
+                $assignedStudentIds = $user->assignedStudents()->pluck('students.id');
+                $query->whereIn('student_id', $assignedStudentIds);
+            } elseif ($user->hasRole('Student')) {
+                $studentIds = Student::where('user_id', $user->id)->pluck('id');
+                $query->whereIn('student_id', $studentIds);
+            } elseif ($user->hasRole('Guardian')) {
+                $studentIds = Student::where('guardian_id', $user->id)
+                    ->orWhereHas('guardians', fn ($q) => $q->where('guardians.user_id', $user->id))
+                    ->pluck('id');
+                $query->whereIn('student_id', $studentIds);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
         }
 
         if ($request->filled('type')) {
@@ -105,22 +118,27 @@ class HifzController extends Controller
         $selectedStudentId = $request->input('student_id');
 
         if ($selectedStudentId) {
-            $lastSabaqEntry = HifzEntry::query()
-                ->where('student_id', $selectedStudentId)
-                ->where('type', 'sabaq')
-                ->with('surah')
-                ->orderByDesc('date')
-                ->orderByDesc('id')
-                ->first();
+            $allowedIds = $students->pluck('id');
+            if ($allowedIds->contains($selectedStudentId)) {
+                $lastSabaqEntry = HifzEntry::query()
+                    ->where('student_id', $selectedStudentId)
+                    ->where('type', 'sabaq')
+                    ->with('surah')
+                    ->orderByDesc('date')
+                    ->orderByDesc('id')
+                    ->first();
 
-            if ($lastSabaqEntry) {
-                $lastSabaq = [
-                    'surah_number' => $lastSabaqEntry->surah_number,
-                    'surah_name' => $lastSabaqEntry->surah?->english_name,
-                    'end_ayah' => $lastSabaqEntry->end_ayah,
-                    'suggested_start_ayah' => $lastSabaqEntry->end_ayah + 1,
-                    'date' => $lastSabaqEntry->date->toDateString(),
-                ];
+                if ($lastSabaqEntry) {
+                    $lastSabaq = [
+                        'surah_number' => $lastSabaqEntry->surah_number,
+                        'surah_name' => $lastSabaqEntry->surah?->english_name,
+                        'end_ayah' => $lastSabaqEntry->end_ayah,
+                        'suggested_start_ayah' => $lastSabaqEntry->end_ayah + 1,
+                        'date' => $lastSabaqEntry->date->toDateString(),
+                    ];
+                }
+            } else {
+                $selectedStudentId = null;
             }
         }
 
@@ -146,10 +164,14 @@ class HifzController extends Controller
      */
     public function store(Request $request): RedirectResponse|JsonResponse
     {
+        /** @var User $user */
+        $user = $request->user();
+        $institutionId = $user->institution_id;
+
         $validated = $request->validate([
             'student_id' => ['required', 'string'],
-            'teacher_id' => ['nullable', 'string'],
-            'class_session_id' => ['nullable', 'string'],
+            'teacher_id' => ['nullable', 'string', Rule::exists('teachers', 'id')->where('institution_id', $institutionId)],
+            'class_session_id' => ['nullable', 'string', Rule::exists('class_sessions', 'id')->where('institution_id', $institutionId)],
             'date' => ['required', 'date'],
             'type' => ['required', 'string', 'in:sabaq,sabqi,manzil,reading'],
             'surah_number' => ['required', 'integer', 'min:1', 'max:114'],
@@ -161,8 +183,9 @@ class HifzController extends Controller
             'teacher_comment' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        /** @var User $user */
-        $user = $request->user();
+        // Authorize BEFORE any database writes (prevents unauthorized users creating Teacher profiles)
+        $student = Student::findOrFail($validated['student_id']);
+        Gate::authorize('record', [HifzEntry::class, $student]);
 
         // Resolve teacher id if not provided (fallback to user teacher profile, or auto-link for admin/owner)
         if (empty($validated['teacher_id'])) {
@@ -170,7 +193,7 @@ class HifzController extends Controller
                 ?? Teacher::where('user_id', $user->id)->first()
                 ?? Teacher::firstOrCreate(
                     [
-                        'institution_id' => $user->institution_id,
+                        'institution_id' => $institutionId,
                         'user_id' => $user->id,
                     ],
                     [
@@ -181,10 +204,6 @@ class HifzController extends Controller
                 );
             $validated['teacher_id'] = $teacher->id;
         }
-
-        // Check policy on student
-        $student = Student::findOrFail($validated['student_id']);
-        Gate::authorize('record', [HifzEntry::class, $student]);
 
         $entry = $this->recordAction->execute($validated);
         $entry->load(['surah', 'teacher.user']);
@@ -253,7 +272,7 @@ class HifzController extends Controller
         Gate::authorize('certify', [HifzEntry::class, $student]);
 
         $validated = $request->validate([
-            'teacher_id' => ['nullable', 'string'],
+            'teacher_id' => ['nullable', 'string', Rule::exists('teachers', 'id')->where('institution_id', $student->institution_id)],
             'type' => ['required', 'string', 'in:hifz_completion,juz_completion,ijazah,tajweed_certificate'],
             'title' => ['required', 'string', 'max:255'],
             'riwayah' => ['nullable', 'string', 'max:100'],

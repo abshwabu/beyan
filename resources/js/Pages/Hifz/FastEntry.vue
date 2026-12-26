@@ -24,12 +24,18 @@ const props = defineProps({
 const page = usePage();
 const isRtl = computed(() => page.props.i18n?.direction === 'rtl');
 
+const initialSurahNumber = props.last_sabaq?.surah_number || 1;
+const initialSurah = props.surahs.find((s) => s.number === Number(initialSurahNumber));
+const initialMaxAyah = initialSurah?.total_ayahs || 7;
+const initialStartAyah = Math.min(props.last_sabaq?.suggested_start_ayah || 1, initialMaxAyah);
+const initialEndAyah = Math.min(initialStartAyah + 4, initialMaxAyah);
+
 const form = useForm({
   student_id: props.selected_student_id || (props.students[0]?.id || ''),
   type: 'sabaq', // sabaq, sabqi, manzil, reading
-  surah_number: props.last_sabaq?.surah_number || 1,
-  start_ayah: props.last_sabaq?.suggested_start_ayah || 1,
-  end_ayah: props.last_sabaq?.suggested_start_ayah ? props.last_sabaq.suggested_start_ayah + 4 : 5,
+  surah_number: initialSurahNumber,
+  start_ayah: initialStartAyah,
+  end_ayah: initialEndAyah,
   date: new Date().toISOString().split('T')[0],
   quality_rating: 'good',
   tajweed_rating: 'good',
@@ -66,17 +72,34 @@ const onStudentChange = () => {
   }
 };
 
+// Clamp start/end ayah whenever surah changes
+watch(
+  () => form.surah_number,
+  () => {
+    const max = selectedSurah.value?.total_ayahs;
+    if (!max) return;
+    if (form.start_ayah > max) {
+      form.start_ayah = 1;
+    }
+    if (form.end_ayah > max) {
+      form.end_ayah = max;
+    }
+    if (form.end_ayah < form.start_ayah) {
+      form.end_ayah = form.start_ayah;
+    }
+  }
+);
+
 // When selected_student_id or last_sabaq prop updates, update form
 watch(
   () => props.last_sabaq,
   (newSabaq) => {
     if (newSabaq && form.type === 'sabaq') {
+      const targetSurah = props.surahs.find((s) => s.number === Number(newSabaq.surah_number));
+      const max = targetSurah?.total_ayahs || 286;
       form.surah_number = newSabaq.surah_number;
-      form.start_ayah = newSabaq.suggested_start_ayah;
-      form.end_ayah = Math.min(
-        newSabaq.suggested_start_ayah + 4,
-        selectedSurah.value?.total_ayahs || 999
-      );
+      form.start_ayah = Math.min(newSabaq.suggested_start_ayah, max);
+      form.end_ayah = Math.min(form.start_ayah + 4, max);
     }
   }
 );
@@ -161,7 +184,7 @@ const selectedStudent = computed(() => {
 <template>
   <Head title="Fast Qur'an Entry - Beyan" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-3xl mx-auto space-y-6">
 
       <!-- Breadcrumbs & Header -->

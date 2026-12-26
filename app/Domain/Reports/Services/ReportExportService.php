@@ -31,15 +31,31 @@ class ReportExportService
             fwrite($handle, "\xEF\xBB\xBF");
 
             // Write headers
-            fputcsv($handle, $headers);
+            fputcsv($handle, array_map([$this, 'sanitizeCell'], $headers));
 
             // Write rows
             foreach ($rows as $row) {
-                // Ensure values are flattened array matching header count
-                fputcsv($handle, array_values($row));
+                // Ensure values are flattened array matching header count and neutralized against CSV formula injection
+                fputcsv($handle, array_map([$this, 'sanitizeCell'], array_values($row)));
             }
 
             fclose($handle);
         }, 200, $responseHeaders);
+    }
+
+    /**
+     * Neutralize spreadsheet formula injection characters (=, +, -, @, tab, CR).
+     */
+    protected function sanitizeCell(mixed $value): mixed
+    {
+        if (! is_string($value) || $value === '') {
+            return $value;
+        }
+
+        if (preg_match('/^[=+\-@\t\r]/', $value) === 1) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 }

@@ -168,13 +168,11 @@ class RolePermissionMatrix
             'academics:view',
             'attendance:view-assigned',
             'hifz:view-assigned',
-            'finance:view-reports',
         ],
         'Guardian' => [
             'students:view-assigned',
             'attendance:view-assigned',
             'hifz:view-assigned',
-            'finance:view-reports',
         ],
     ];
 
@@ -206,6 +204,12 @@ class RolePermissionMatrix
         ]);
 
         $role->syncPermissions(['platform:manage-institutions']);
+
+        Role::firstOrCreate([
+            'name' => 'Platform Support',
+            'guard_name' => 'web',
+            'institution_id' => null,
+        ]);
 
         return $role;
     }

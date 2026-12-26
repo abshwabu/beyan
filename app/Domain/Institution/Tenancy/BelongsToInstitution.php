@@ -28,6 +28,21 @@ trait BelongsToInstitution
                 }
             }
         });
+
+        static::updating(function ($model) {
+            /** @var TenantManager $tenantManager */
+            $tenantManager = app(TenantManager::class);
+
+            if ($model->isDirty('institution_id') && ! $tenantManager->isBypassed()) {
+                $originalId = $model->getOriginal('institution_id');
+                if ($originalId !== null && $model->institution_id !== $originalId) {
+                    throw new DomainException('Cross-tenant data manipulation is prohibited.');
+                }
+                if ($tenantManager->hasTenant() && $model->institution_id !== $tenantManager->getTenantId()) {
+                    throw new DomainException('Cross-tenant data manipulation is prohibited.');
+                }
+            }
+        });
     }
 
     /**

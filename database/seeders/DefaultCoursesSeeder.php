@@ -21,7 +21,7 @@ class DefaultCoursesSeeder extends Seeder
             [
                 'name' => 'Qaida Nooraniyah',
                 'code' => 'QAI-101',
-                'level' => 'Beginner',
+                'level' => 'beginner',
                 'duration' => '3 Months',
                 'learning_objectives' => [
                     'Master Arabic letter recognition and phonetics',
@@ -33,7 +33,7 @@ class DefaultCoursesSeeder extends Seeder
             [
                 'name' => 'Qur\'an Reading',
                 'code' => 'QUR-101',
-                'level' => 'Elementary',
+                'level' => 'beginner',
                 'duration' => '6 Months',
                 'learning_objectives' => [
                     'Read directly from the Mushaf with continuous flow',
@@ -45,7 +45,7 @@ class DefaultCoursesSeeder extends Seeder
             [
                 'name' => 'Tajweed',
                 'code' => 'TAJ-201',
-                'level' => 'Intermediate',
+                'level' => 'intermediate',
                 'duration' => '6 Months',
                 'learning_objectives' => [
                     'Makharij (articulation points) and Sifaat (characteristics)',
@@ -57,7 +57,7 @@ class DefaultCoursesSeeder extends Seeder
             [
                 'name' => 'Hifz',
                 'code' => 'HIFZ-100',
-                'level' => 'All Levels',
+                'level' => 'all_levels',
                 'duration' => 'Ongoing',
                 'learning_objectives' => [
                     'Systematic daily memorization with Sabaq and Sabqi',
@@ -69,7 +69,7 @@ class DefaultCoursesSeeder extends Seeder
             [
                 'name' => 'Islamic Studies',
                 'code' => 'ISL-101',
-                'level' => 'Beginner',
+                'level' => 'beginner',
                 'duration' => '1 Year',
                 'learning_objectives' => [
                     'Aqeedah foundations and pillars of Iman',
@@ -81,7 +81,7 @@ class DefaultCoursesSeeder extends Seeder
             [
                 'name' => 'Arabic',
                 'code' => 'ARB-101',
-                'level' => 'Intermediate',
+                'level' => 'intermediate',
                 'duration' => '1 Year',
                 'learning_objectives' => [
                     'Basic Qur\'anic and conversational Arabic vocabulary',

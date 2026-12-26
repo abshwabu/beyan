@@ -16,6 +16,8 @@ class AuditLog extends Model
 
     protected $table = 'audit_logs';
 
+    protected $appends = ['event'];
+
     protected $fillable = [
         'institution_id',
         'user_id',

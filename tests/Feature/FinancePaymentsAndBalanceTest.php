@@ -271,10 +271,15 @@ class FinancePaymentsAndBalanceTest extends TestCase
         $response = $this->get(route('finance.payments.receipt', $payment->id));
 
         $response->assertOk();
-        $response->assertSee('Official Receipt');
+        $response->assertSee('ይፋዊ ደረሰኝ');
         $response->assertSee($payment->payment_number);
         $response->assertSee('Bilal Tariq');
         $response->assertSee('500.00 ETB');
-        $response->assertSee('Remaining Balance');
+        $response->assertSee('ቀሪ ሂሳብ');
+
+        $englishResponse = $this->get(route('finance.payments.receipt', $payment->id).'?lang=en');
+        $englishResponse->assertOk();
+        $englishResponse->assertSee('Official Receipt');
+        $englishResponse->assertSee('Remaining Balance');
     }
 }

@@ -17,11 +17,22 @@ class LikeStudentSearch implements StudentSearchInterface
 
         $user = auth()->user();
 
-        // Enforce teacher assignment isolation if user is a teacher without universal students:view permission
-        if ($user && $user->isTeacher() && ! $user->can('students:view')) {
-            $query->whereHas('teachers', function ($q) use ($user) {
-                $q->where('users.id', $user->id);
-            });
+        // Enforce role-based student isolation for users without universal students:view permission
+        if ($user && ! $user->can('students:view')) {
+            if ($user->isTeacher()) {
+                $query->whereHas('teachers', function ($q) use ($user) {
+                    $q->where('users.id', $user->id);
+                });
+            } elseif ($user->hasRole('Student')) {
+                $query->where('user_id', $user->id);
+            } elseif ($user->hasRole('Guardian')) {
+                $query->where(function ($q) use ($user) {
+                    $q->where('guardian_id', $user->id)
+                        ->orWhereHas('guardians', fn ($gq) => $gq->where('guardians.user_id', $user->id));
+                });
+            } else {
+                $query->whereRaw('1 = 0');
+            }
         }
 
         // Filter by Status (uses composite index: institution_id, status)
@@ -60,7 +71,7 @@ class LikeStudentSearch implements StudentSearchInterface
             });
         }
 
-        $perPage = (int) ($filters['per_page'] ?? 15);
+        $perPage = max(1, min(100, (int) ($filters['per_page'] ?? 15)));
 
         return $query->orderBy('full_name', 'asc')->paginate($perPage);
     }

@@ -26,10 +26,15 @@ class AttendanceAnalyticsService
     public function computeStudentPercentage(
         string $studentId,
         ?Carbon $startDate = null,
-        ?Carbon $endDate = null
+        ?Carbon $endDate = null,
+        ?string $institutionId = null
     ): array {
         $query = DB::table('attendance_records')
             ->where('student_id', $studentId);
+
+        if ($institutionId !== null) {
+            $query->where('institution_id', $institutionId);
+        }
 
         if ($startDate) {
             $query->where('date', '>=', $startDate->toDateString());
@@ -86,11 +91,16 @@ class AttendanceAnalyticsService
     public function computeClassPercentage(
         string $classGroupId,
         ?Carbon $startDate = null,
-        ?Carbon $endDate = null
+        ?Carbon $endDate = null,
+        ?string $institutionId = null
     ): array {
         $query = DB::table('attendance_records')
             ->join('class_sessions', 'class_sessions.id', '=', 'attendance_records.class_session_id')
             ->where('class_sessions.class_group_id', $classGroupId);
+
+        if ($institutionId !== null) {
+            $query->where('attendance_records.institution_id', $institutionId);
+        }
 
         if ($startDate) {
             $query->where('attendance_records.date', '>=', $startDate->toDateString());

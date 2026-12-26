@@ -31,7 +31,7 @@ class FinancialReportingService
 
         $grossIncome = (int) $payments->where('type', 'payment')->sum('amount');
         $refundsTotal = (int) $payments->whereIn('type', ['refund', 'reversal'])->sum('amount');
-        $netIncome = max(0, $grossIncome - $refundsTotal);
+        $netIncome = $grossIncome - $refundsTotal;
 
         // Group by payment method
         $incomeByMethod = [];
@@ -108,7 +108,9 @@ class FinancialReportingService
             ->orderBy('due_date')
             ->get()
             ->each(function (FeeInvoice $invoice) {
-                $invoice->days_overdue = $invoice->due_date ? Carbon::today()->diffInDays($invoice->due_date) : 0;
+                $invoice->days_overdue = $invoice->due_date
+                    ? max(0, (int) $invoice->due_date->copy()->startOfDay()->diffInDays(Carbon::today(), false))
+                    : 0;
             });
     }
 }

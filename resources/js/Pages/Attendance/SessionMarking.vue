@@ -38,6 +38,7 @@ const studentRecords = ref(
 
 const isSaving = ref(false);
 const saveSuccess = ref(false);
+const saveError = ref('');
 
 const setStatus = (student, status) => {
   student.status = status;
@@ -62,6 +63,7 @@ const lateCount = computed(() => studentRecords.value.filter((s) => s.status ===
 const submitAttendance = () => {
   isSaving.value = true;
   saveSuccess.value = false;
+  saveError.value = '';
 
   const payload = {
     records: studentRecords.value
@@ -82,8 +84,10 @@ const submitAttendance = () => {
       saveSuccess.value = true;
       setTimeout(() => (saveSuccess.value = false), 3000);
     },
-    onError: () => {
+    onError: (errors) => {
       isSaving.value = false;
+      const firstError = errors && Object.values(errors)[0];
+      saveError.value = firstError || 'Failed to save attendance. Please check your entries or permissions.';
     },
   });
 };
@@ -92,16 +96,16 @@ const submitAttendance = () => {
 <template>
   <Head :title="`Mark Attendance - ${session.class_group?.name || 'Class'}`" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-3xl mx-auto space-y-6">
       <!-- Top Navigation & Session Header -->
       <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200/90 space-y-5">
         <div class="flex items-center justify-between">
           <Link
-            :href="route('timetable.today')"
+            :href="route('attendance.index')"
             class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition-colors"
           >
-            <span>←</span> Back to Today's Schedule
+            <span>←</span> Back to Attendance
           </Link>
           <span class="text-xs font-mono bg-slate-100 text-slate-700 px-3 py-1 rounded-lg font-semibold border border-slate-200">
             {{ session.scheduled_date }}
@@ -280,6 +284,15 @@ const submitAttendance = () => {
         <div v-if="studentRecords.length === 0" class="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-400 italic text-xs">
           No students are currently enrolled in this class group.
         </div>
+      </div>
+
+      <!-- Error Alert -->
+      <div
+        v-if="saveError"
+        class="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-xs font-semibold text-rose-800 flex items-center justify-between gap-3"
+      >
+        <span>✕ {{ saveError }}</span>
+        <button type="button" @click="saveError = ''" class="text-rose-600 hover:text-rose-800 font-bold">Dismiss</button>
       </div>
 
       <!-- Sticky Bottom Action Bar -->

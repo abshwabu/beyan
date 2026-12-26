@@ -2,6 +2,7 @@
 
 namespace App\Domain\Platform\Http\Controllers;
 
+use App\Domain\Finance\Models\Plan;
 use App\Domain\Platform\Models\PlatformAnnouncement;
 use App\Domain\Platform\Models\PlatformAnnouncementDismissal;
 use App\Http\Controllers\Controller;
@@ -20,9 +21,11 @@ class PlatformAnnouncementController extends Controller
     public function index(): Response
     {
         $announcements = PlatformAnnouncement::withCount('dismissals')->latest()->paginate(15);
+        $plans = Plan::orderBy('sort_order')->get(['slug', 'name']);
 
         return Inertia::render('Platform/Announcements/Index', [
             'announcements' => $announcements,
+            'plans' => $plans,
         ]);
     }
 
@@ -37,12 +40,17 @@ class PlatformAnnouncementController extends Controller
             'target_mode' => ['nullable', 'in:all,physical,online,hybrid'],
             'target_plan' => ['nullable', 'string', 'max:50'],
             'starts_at' => ['required', 'date'],
-            'ends_at' => ['required', 'date', 'after:starts_at'],
+            'ends_at' => ['required', 'date', 'after_or_equal:starts_at'],
             'is_active' => ['boolean'],
         ]);
 
-        $validated['target_mode'] = ($validated['target_mode'] === 'all') ? null : $validated['target_mode'];
-        $validated['target_plan'] = ($validated['target_plan'] === 'all') ? null : $validated['target_plan'];
+        $targetMode = $validated['target_mode'] ?? null;
+        $targetPlan = $validated['target_plan'] ?? null;
+
+        $validated['target_mode'] = ($targetMode === 'all' || $targetMode === '') ? null : $targetMode;
+        $validated['target_plan'] = ($targetPlan === 'all' || $targetPlan === '') ? null : $targetPlan;
+        $validated['starts_at'] = Carbon::parse($validated['starts_at'])->startOfDay();
+        $validated['ends_at'] = Carbon::parse($validated['ends_at'])->endOfDay();
         $validated['created_by'] = $request->user()->name ?? 'Administrator';
 
         PlatformAnnouncement::create($validated);
@@ -64,12 +72,17 @@ class PlatformAnnouncementController extends Controller
             'target_mode' => ['nullable', 'in:all,physical,online,hybrid'],
             'target_plan' => ['nullable', 'string', 'max:50'],
             'starts_at' => ['required', 'date'],
-            'ends_at' => ['required', 'date', 'after:starts_at'],
+            'ends_at' => ['required', 'date', 'after_or_equal:starts_at'],
             'is_active' => ['boolean'],
         ]);
 
-        $validated['target_mode'] = ($validated['target_mode'] === 'all') ? null : $validated['target_mode'];
-        $validated['target_plan'] = ($validated['target_plan'] === 'all') ? null : $validated['target_plan'];
+        $targetMode = $validated['target_mode'] ?? null;
+        $targetPlan = $validated['target_plan'] ?? null;
+
+        $validated['target_mode'] = ($targetMode === 'all' || $targetMode === '') ? null : $targetMode;
+        $validated['target_plan'] = ($targetPlan === 'all' || $targetPlan === '') ? null : $targetPlan;
+        $validated['starts_at'] = Carbon::parse($validated['starts_at'])->startOfDay();
+        $validated['ends_at'] = Carbon::parse($validated['ends_at'])->endOfDay();
 
         $announcement->update($validated);
 
@@ -94,11 +107,12 @@ class PlatformAnnouncementController extends Controller
      */
     public function dismiss(Request $request, string $id): JsonResponse|RedirectResponse
     {
+        $announcement = PlatformAnnouncement::findOrFail($id);
         $user = $request->user();
 
         if ($user) {
             PlatformAnnouncementDismissal::firstOrCreate([
-                'announcement_id' => $id,
+                'announcement_id' => $announcement->id,
                 'user_id' => $user->id,
             ], [
                 'dismissed_at' => Carbon::now(),

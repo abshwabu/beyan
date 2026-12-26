@@ -1,7 +1,8 @@
 <script setup>
-import { ref } from 'vue';
-import { router, Link } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { router, Link, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/Layouts/PlatformLayout.vue';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
     institutions: Object,
@@ -9,17 +10,22 @@ const props = defineProps({
     plans: Array,
 });
 
+const page = usePage();
+const isSuperAdmin = computed(() => page.props.auth?.user?.role === 'platform_super_admin');
+
 const search = ref(props.filters?.search || '');
 const status = ref(props.filters?.status || '');
 const plan = ref(props.filters?.plan || '');
 const mode = ref(props.filters?.mode || '');
+const trashed = ref(Boolean(props.filters?.trashed));
 
 const applyFilters = () => {
     router.get('/platform/institutions', {
-        search: search.value,
-        status: status.value,
-        plan: plan.value,
-        mode: mode.value,
+        search: search.value || undefined,
+        status: status.value || undefined,
+        plan: plan.value || undefined,
+        mode: mode.value || undefined,
+        trashed: trashed.value ? '1' : undefined,
     }, {
         preserveState: true,
         replace: true,
@@ -31,7 +37,14 @@ const resetFilters = () => {
     status.value = '';
     plan.value = '';
     mode.value = '';
+    trashed.value = false;
     router.get('/platform/institutions');
+};
+
+const restoreInstitution = (inst) => {
+    if (confirm(`Restore archived institution '${inst.name}'?`)) {
+        router.post(`/platform/institutions/${inst.id}/restore`);
+    }
 };
 
 const suspendModalOpen = ref(false);
@@ -88,6 +101,7 @@ const confirmImpersonate = () => {
                 <p class="text-xs text-slate-500 mt-0.5">Manage registered madrasas, lifecycle states, and subscription tiers.</p>
             </div>
             <Link
+                v-if="isSuperAdmin"
                 href="/platform/institutions/create"
                 class="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition"
             >
@@ -144,6 +158,11 @@ const confirmImpersonate = () => {
                     <option value="hybrid">Hybrid</option>
                 </select>
             </div>
+
+            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                <input v-model="trashed" @change="applyFilters" type="checkbox" class="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
+                <span>Archived</span>
+            </label>
 
             <div class="flex items-center gap-2">
                 <button
@@ -214,38 +233,56 @@ const confirmImpersonate = () => {
                             </td>
                             <td class="px-5 py-4 text-end space-x-1">
                                 <Link
+                                    v-if="!inst.deleted_at"
                                     :href="`/platform/institutions/${inst.id}`"
                                     class="px-2.5 py-1 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg text-xs font-bold"
                                 >
                                     View
                                 </Link>
 
-                                <button
-                                    v-if="$page.props.auth?.user?.role === 'platform_super_admin'"
-                                    @click="openImpersonateModal(inst)"
-                                    type="button"
-                                    class="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 rounded-lg text-xs font-bold"
-                                    title="Impersonate owner for support"
-                                >
-                                    Impersonate
-                                </button>
+                                <template v-if="isSuperAdmin">
+                                    <button
+                                        v-if="inst.deleted_at"
+                                        @click="restoreInstitution(inst)"
+                                        type="button"
+                                        class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 rounded-lg text-xs font-bold"
+                                    >
+                                        Restore
+                                    </button>
+                                    <template v-else>
+                                        <button
+                                            v-if="inst.status === 'active'"
+                                            @click="openImpersonateModal(inst)"
+                                            type="button"
+                                            class="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 rounded-lg text-xs font-bold"
+                                            title="Impersonate owner for support"
+                                        >
+                                            Impersonate
+                                        </button>
 
-                                <button
-                                    v-if="inst.status === 'active'"
-                                    @click="openSuspendModal(inst)"
-                                    type="button"
-                                    class="px-2.5 py-1 bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-lg text-xs font-bold"
-                                >
-                                    Suspend
-                                </button>
-                                <button
-                                    v-else
-                                    @click="activateInstitution(inst)"
-                                    type="button"
-                                    class="px-2.5 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg text-xs font-bold"
-                                >
-                                    Activate
-                                </button>
+                                        <button
+                                            v-if="inst.status === 'active'"
+                                            @click="openSuspendModal(inst)"
+                                            type="button"
+                                            class="px-2.5 py-1 bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-lg text-xs font-bold"
+                                        >
+                                            Suspend
+                                        </button>
+                                        <button
+                                            v-else
+                                            @click="activateInstitution(inst)"
+                                            type="button"
+                                            class="px-2.5 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg text-xs font-bold"
+                                        >
+                                            Activate
+                                        </button>
+                                    </template>
+                                </template>
+                            </td>
+                        </tr>
+                        <tr v-if="!institutions.data || institutions.data.length === 0">
+                            <td colspan="7" class="px-6 py-10 text-center text-slate-400 italic">
+                                No institutions matched your filters.
                             </td>
                         </tr>
                     </tbody>
@@ -253,18 +290,13 @@ const confirmImpersonate = () => {
             </div>
 
             <!-- Pagination -->
-            <div v-if="institutions.links?.length > 3" class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center text-xs">
-                <span class="text-slate-500">Showing {{ institutions.from || 0 }} - {{ institutions.to || 0 }} of {{ institutions.total }} madrasas</span>
-                <div class="flex gap-1">
-                    <Link
-                        v-for="(link, i) in institutions.links"
-                        :key="i"
-                        :href="link.url || '#'"
-                        class="px-2.5 py-1 rounded-md text-xs font-semibold"
-                        :class="link.active ? 'bg-rose-600 text-white' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'"
-                        v-html="link.label"
-                    />
-                </div>
+            <div v-if="institutions.links?.length > 3" class="px-6 py-4 bg-slate-50 border-t border-slate-200">
+                <Pagination
+                    :links="institutions.links"
+                    :from="institutions.from"
+                    :to="institutions.to"
+                    :total="institutions.total"
+                />
             </div>
         </div>
 

@@ -2,14 +2,12 @@
 
 namespace App\Http\Middleware;
 
-use App\Domain\Auth\Models\User;
-use App\Domain\Institution\Models\Institution;
 use App\Domain\Institution\Tenancy\TenantManager;
 use App\Domain\Platform\Models\PlatformAnnouncement;
+use App\Domain\Platform\Services\PlanLimitService;
 use App\Support\DirectionHelper;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Inertia\Middleware;
 use Tighten\Ziggy\Ziggy;
 
@@ -43,39 +41,17 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
-        /** @var TenantManager $tenantManager */
-        $tenantManager = app(TenantManager::class);
-        $currentTenant = $tenantManager->getTenant();
-        $user = $request->user();
-        $locale = app()->getLocale();
+        return [
+            ...parent::share($request),
+            'impersonation' => function () use ($request) {
+                if (! $request->hasSession() || ! $request->session()->get('impersonator_id')) {
+                    return null;
+                }
 
-        // 1. Support Impersonation Check and Auto-Expiration (30-min window)
-        $impersonation = null;
-        if ($impersonatorId = $request->session()->get('impersonator_id')) {
-            $expiresAt = (int) $request->session()->get('impersonation_expires_at');
-            if (Carbon::now()->timestamp >= $expiresAt) {
-                // Impersonation auto-expired
-                $instId = $request->session()->get('impersonated_institution_id');
-                if ($instId && ($inst = Institution::find($instId))) {
-                    $inst->recordAudit('impersonation_expired', null, [
-                        'admin_id' => $impersonatorId,
-                        'expired_at' => Carbon::now()->toIso8601String(),
-                    ]);
-                }
-                $request->session()->forget([
-                    'impersonator_id',
-                    'impersonator_name',
-                    'impersonated_institution_id',
-                    'impersonated_user_id',
-                    'impersonation_reason',
-                    'impersonation_expires_at',
-                ]);
-                if ($origAdmin = User::withoutInstitutionScope()->find($impersonatorId)) {
-                    Auth::login($origAdmin);
-                    $user = $origAdmin;
-                }
-            } else {
-                $impersonation = [
+                $expiresAt = (int) $request->session()->get('impersonation_expires_at');
+                $currentTenant = app(TenantManager::class)->getTenant() ?? $request->user()?->institution;
+
+                return [
                     'active' => true,
                     'institution_id' => $request->session()->get('impersonated_institution_id'),
                     'institution_name' => $currentTenant?->name,
@@ -84,62 +60,100 @@ class HandleInertiaRequests extends Middleware
                     'expires_at' => $expiresAt,
                     'minutes_remaining' => max(0, (int) ceil(($expiresAt - Carbon::now()->timestamp) / 60)),
                 ];
-            }
-        }
+            },
+            'announcement' => function () use ($request) {
+                $user = $request->user();
+                $currentTenant = app(TenantManager::class)->getTenant();
 
-        // 2. Active Platform Announcement Check
-        $announcement = null;
-        if ($currentTenant && $user) {
-            $activeAnnouncement = PlatformAnnouncement::active()
-                ->whereDoesntHave('dismissals', fn ($q) => $q->where('user_id', $user->id))
-                ->latest()
-                ->first();
+                if (! $currentTenant || ! $user) {
+                    return null;
+                }
 
-            if ($activeAnnouncement && $activeAnnouncement->matchesTarget($currentTenant->mode, $currentTenant->subscription_plan)) {
-                $announcement = [
-                    'id' => $activeAnnouncement->id,
-                    'title' => $activeAnnouncement->title,
-                    'body' => $activeAnnouncement->body,
+                $matching = PlatformAnnouncement::active()
+                    ->whereDoesntHave('dismissals', fn ($q) => $q->where('user_id', $user->id))
+                    ->latest()
+                    ->get()
+                    ->first(fn (PlatformAnnouncement $a) => $a->matchesTarget($currentTenant->mode, $currentTenant->subscription_plan));
+
+                if (! $matching) {
+                    return null;
+                }
+
+                return [
+                    'id' => $matching->id,
+                    'title' => $matching->title,
+                    'body' => $matching->body,
                 ];
-            }
-        }
+            },
+            'auth' => function () use ($request) {
+                $user = $request->user();
 
-        return [
-            ...parent::share($request),
-            'impersonation' => $impersonation,
-            'announcement' => $announcement,
-            'auth' => [
-                'user' => $user ? [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'role' => $user->role,
-                ] : null,
-            ],
-            'tenant' => $currentTenant ? [
-                'id' => $currentTenant->id,
-                'name' => $currentTenant->name,
-                'slug' => $currentTenant->slug,
-                'mode' => $currentTenant->mode,
-                'timezone' => $currentTenant->timezone,
-                'currency' => $currentTenant->currency,
-                'locale' => $currentTenant->locale,
-                'status' => $currentTenant->status,
-            ] : null,
-            'i18n' => [
-                'locale' => $locale,
-                'direction' => DirectionHelper::forLocale($locale),
-                'translations' => trans('app') ?: [],
-                'supportedLocales' => [
-                    ['code' => 'en', 'name' => 'English', 'native' => 'English', 'dir' => 'ltr'],
-                    ['code' => 'am', 'name' => 'Amharic', 'native' => 'አማርኛ', 'dir' => 'ltr'],
-                    ['code' => 'om', 'name' => 'Afaan Oromoo', 'native' => 'Afaan Oromoo', 'dir' => 'ltr'],
-                    ['code' => 'ar', 'name' => 'Arabic', 'native' => 'العربية', 'dir' => 'rtl'],
-                ],
-            ],
+                if (! $user) {
+                    return [
+                        'user' => null,
+                        'roles' => [],
+                        'permissions' => [],
+                    ];
+                }
+
+                return [
+                    'user' => [
+                        'id' => $user->id,
+                        'name' => $user->name,
+                        'email' => $user->email,
+                        'phone' => $user->phone,
+                        'role' => $user->role,
+                        'is_owner' => $user->isOwner(),
+                        'is_platform_super_admin' => $user->isPlatformSuperAdmin(),
+                        'is_platform_support' => $user->isPlatformSupport(),
+                        'is_platform_staff' => $user->isPlatformStaff(),
+                    ],
+                    'roles' => $user->getRoleNames()->values()->all(),
+                    'permissions' => $user->getAllPermissions()->pluck('name')->values()->all(),
+                ];
+            },
+            'tenant' => function () {
+                $currentTenant = app(TenantManager::class)->getTenant();
+
+                if (! $currentTenant) {
+                    return null;
+                }
+
+                $usage = app(PlanLimitService::class)->getUsageSummary($currentTenant);
+
+                return [
+                    'id' => $currentTenant->id,
+                    'name' => $currentTenant->name,
+                    'slug' => $currentTenant->slug,
+                    'mode' => $currentTenant->mode,
+                    'timezone' => $currentTenant->timezone,
+                    'currency' => $currentTenant->currency,
+                    'locale' => $currentTenant->locale,
+                    'status' => $currentTenant->status,
+                    'subscription_plan' => $currentTenant->subscription_plan,
+                    'subscription_ends_at' => $currentTenant->subscription_ends_at?->toDateString(),
+                    'subscription' => $usage,
+                ];
+            },
+            'i18n' => function () {
+                $locale = app()->getLocale();
+
+                return [
+                    'locale' => $locale,
+                    'direction' => DirectionHelper::forLocale($locale),
+                    'translations' => trans('app') ?: [],
+                    'supportedLocales' => [
+                        ['code' => 'en', 'name' => 'English', 'native' => 'English', 'dir' => 'ltr'],
+                        ['code' => 'am', 'name' => 'Amharic', 'native' => 'አማርኛ', 'dir' => 'ltr'],
+                        ['code' => 'om', 'name' => 'Afaan Oromoo', 'native' => 'Afaan Oromoo', 'dir' => 'ltr'],
+                        ['code' => 'ar', 'name' => 'Arabic', 'native' => 'العربية', 'dir' => 'rtl'],
+                    ],
+                ];
+            },
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
+                'status' => fn () => $request->session()->get('status'),
             ],
             'ziggy' => fn () => [
                 ...(new Ziggy)->toArray(),

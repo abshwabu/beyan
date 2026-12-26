@@ -26,6 +26,8 @@ class TeacherTimetableController extends Controller
         $isStaff = $user->isOwner()
             || $user->hasRole('Admin')
             || $user->hasRole('Owner')
+            || $user->hasRole('Academic Coordinator')
+            || $user->can('academics:manage')
             || $user->isPlatformSuperAdmin()
             || $user->isPlatformStaff();
 
@@ -35,18 +37,18 @@ class TeacherTimetableController extends Controller
                 ->orderBy('full_name')
                 ->get();
 
-            if (! $teacher) {
-                if ($request->filled('teacher_id')) {
-                    $teacher = Teacher::find($request->input('teacher_id'));
-                } else {
-                    // Default to first active teacher in the institution so admins can view schedule immediately
-                    $teacher = $teachers->first();
-                }
+            if ($request->filled('teacher_id')) {
+                $teacher = Teacher::find($request->input('teacher_id'));
+            } elseif (! $teacher) {
+                // Default to first active teacher in the institution so admins can view schedule immediately
+                $teacher = $teachers->first();
             }
         }
 
-        $viewerTimezone = $request->input('timezone')
-            ?: ($user->institution->timezone ?? 'UTC');
+        $requestedTz = $request->input('timezone');
+        $viewerTimezone = ($requestedTz && in_array($requestedTz, \DateTimeZone::listIdentifiers(), true))
+            ? $requestedTz
+            : ($user->institution->timezone ?? 'UTC');
 
         $todayLocal = Carbon::now($viewerTimezone)->format('Y-m-d');
 

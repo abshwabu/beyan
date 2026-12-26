@@ -1,6 +1,7 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
   invoices: {
@@ -22,6 +23,7 @@ const props = defineProps({
 });
 
 const page = usePage();
+const currency = computed(() => page.props.tenant?.currency || 'ETB');
 
 const showGenerateModal = ref(false);
 const selectedStudent = ref(null);
@@ -57,8 +59,8 @@ const filterByStatus = (status) => {
 };
 
 const formatCurrency = (minorUnits) => {
-  if (minorUnits === null || minorUnits === undefined) return '0.00 ETB';
-  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ETB';
+  if (minorUnits === null || minorUnits === undefined) return `0.00 ${currency.value}`;
+  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + currency.value;
 };
 
 const getStatusBadge = (status) => {
@@ -78,7 +80,7 @@ const getStatusBadge = (status) => {
 <template>
   <Head title="Fee Invoices - Finance" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-7xl mx-auto space-y-6">
       <!-- Flash Messages -->
       <div v-if="page.props.flash?.success" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
@@ -101,6 +103,12 @@ const getStatusBadge = (status) => {
             class="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
           >
             Fee Plans
+          </Link>
+          <Link
+            :href="route('finance.expenses.index')"
+            class="px-3.5 py-2 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 rounded-xl transition"
+          >
+            Expenses
           </Link>
           <Link
             :href="route('finance.reminders.index')"
@@ -148,7 +156,7 @@ const getStatusBadge = (status) => {
       <!-- Table -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border-collapse">
+          <table class="w-full text-start text-xs border-collapse">
             <thead>
               <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">
                 <th class="p-3.5">Invoice #</th>
@@ -158,7 +166,7 @@ const getStatusBadge = (status) => {
                 <th class="p-3.5">Balance Due</th>
                 <th class="p-3.5">Status</th>
                 <th class="p-3.5">Due Date</th>
-                <th class="p-3.5 text-right">Actions</th>
+                <th class="p-3.5 text-end">Actions</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
@@ -190,7 +198,7 @@ const getStatusBadge = (status) => {
                   </span>
                 </td>
                 <td class="p-3.5 text-slate-500 whitespace-nowrap">{{ inv.due_date }}</td>
-                <td class="p-3.5 text-right">
+                <td class="p-3.5 text-end">
                   <Link
                     :href="route('finance.invoices.show', inv.id)"
                     class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg transition"
@@ -207,6 +215,14 @@ const getStatusBadge = (status) => {
           </tbody>
         </table>
       </div>
+      <div v-if="invoices.links && invoices.links.length > 3" class="p-4 border-t border-slate-100">
+        <Pagination
+          :links="invoices.links"
+          :from="invoices.from"
+          :to="invoices.to"
+          :total="invoices.total"
+        />
+      </div>
     </div>
 
     <!-- Students Linked to Fee Plans -->
@@ -222,14 +238,14 @@ const getStatusBadge = (status) => {
       </div>
 
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs border-collapse">
+        <table class="w-full text-start text-xs border-collapse">
           <thead>
             <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">
               <th class="p-3.5">Student</th>
               <th class="p-3.5">Linked Fee Plan</th>
               <th class="p-3.5">Standard Rate</th>
               <th class="p-3.5">{{ currentPeriod }} Status</th>
-              <th class="p-3.5 text-right">Actions</th>
+              <th class="p-3.5 text-end">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
@@ -258,7 +274,7 @@ const getStatusBadge = (status) => {
                   Not Billed Yet
                 </span>
               </td>
-              <td class="p-3.5 text-right">
+              <td class="p-3.5 text-end">
                 <Link
                   v-if="st.current_invoice"
                   :href="route('finance.invoices.show', st.current_invoice.id)"
@@ -282,6 +298,14 @@ const getStatusBadge = (status) => {
             </tr>
           </tbody>
         </table>
+      </div>
+      <div v-if="invoices.links && invoices.links.length > 3" class="p-4 border-t border-slate-100">
+        <Pagination
+          :links="invoices.links"
+          :from="invoices.from"
+          :to="invoices.to"
+          :total="invoices.total"
+        />
       </div>
     </div>
   </div>

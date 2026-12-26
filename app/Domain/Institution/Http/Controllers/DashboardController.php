@@ -36,11 +36,30 @@ class DashboardController extends Controller
             abort(403, 'No institution workspace found.');
         }
 
-        // 1. Determine user dashboard role view
-        $isTeacherOnly = $user->isTeacher() && ! $user->can('students:view');
+        // 1. Determine user dashboard role view strictly by permissions
+        $canViewAdminMetrics = $user->isOwner()
+            || $user->can('institution:view')
+            || $user->can('students:view');
+        $isTeacherOnly = $user->isTeacher() && ! $canViewAdminMetrics;
 
-        $adminMetrics = ! $isTeacherOnly ? $this->metricsService->getAdminDashboardMetrics($institution) : null;
-        $teacherMetrics = ($user->isTeacher() || $isTeacherOnly) ? $this->metricsService->getTeacherDashboardMetrics($institution, $user) : null;
+        $adminMetrics = $canViewAdminMetrics
+            ? $this->metricsService->getAdminDashboardMetrics($institution)
+            : null;
+
+        // Strip restricted sub-sections from adminMetrics for partial-staff roles
+        if ($adminMetrics !== null) {
+            if (! $user->isOwner() && ! $user->can('finance:view')) {
+                $adminMetrics['pending_fees_minor'] = null;
+                $adminMetrics['overdue_invoices_count'] = null;
+            }
+            if (! $user->isOwner() && ! $user->can('audit:view')) {
+                $adminMetrics['recent_activity'] = [];
+            }
+        }
+
+        $teacherMetrics = ($user->isTeacher() || $isTeacherOnly)
+            ? $this->metricsService->getTeacherDashboardMetrics($institution, $user)
+            : null;
 
         $academicYears = AcademicYear::with('terms')->latest()->get();
         $currentYear = AcademicYear::where('is_current', true)->first();

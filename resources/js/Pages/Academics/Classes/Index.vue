@@ -206,7 +206,7 @@ const getTypeBadge = (type) => {
 <template>
   <Head title="Class Groups & Management - Beyan" />
 
-  <div class="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-6xl mx-auto space-y-6">
 
       <!-- Breadcrumbs & Nav -->

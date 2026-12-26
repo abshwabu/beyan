@@ -1,5 +1,6 @@
 <script setup>
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
   entries: {
@@ -48,7 +49,7 @@ const getTypeBadge = (type) => {
 <template>
   <Head title="Qaida Progress Tracking - Beyan" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-6xl mx-auto space-y-6">
       <!-- Flash Messages -->
       <div
@@ -134,7 +135,7 @@ const getTypeBadge = (type) => {
       <!-- Table -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden">
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border-collapse">
+          <table class="w-full text-start text-xs border-collapse">
             <thead>
               <tr class="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider">
                 <th class="p-3.5">Date</th>
@@ -144,7 +145,7 @@ const getTypeBadge = (type) => {
                 <th class="p-3.5">Status</th>
                 <th class="p-3.5">Quality / Mistakes</th>
                 <th class="p-3.5">Teacher</th>
-                <th class="p-3.5 text-right">Action</th>
+                <th class="p-3.5 text-end">Action</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
@@ -186,7 +187,7 @@ const getTypeBadge = (type) => {
                   <span class="text-slate-500 block text-[10px]">{{ entry.mistakes_count }} mistake(s)</span>
                 </td>
                 <td class="p-3.5 text-slate-600 font-medium">{{ entry.teacher?.user?.name || entry.teacher?.full_name || 'N/A' }}</td>
-                <td class="p-3.5 text-right">
+                <td class="p-3.5 text-end">
                   <Link
                     :href="route('qaida.fast-entry', { student_id: entry.student_id })"
                     class="text-xs font-bold text-emerald-700 hover:text-emerald-900 transition-colors"
@@ -202,6 +203,14 @@ const getTypeBadge = (type) => {
               </tr>
             </tbody>
           </table>
+        </div>
+        <div v-if="entries.links && entries.links.length > 3" class="p-4 border-t border-slate-100">
+          <Pagination
+            :links="entries.links"
+            :from="entries.from"
+            :to="entries.to"
+            :total="entries.total"
+          />
         </div>
       </div>
     </div>

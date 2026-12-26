@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -27,7 +28,8 @@ class SetLocale
             $locale = $request->session()->get('locale');
 
             if (! $locale || ! in_array($locale, self::SUPPORTED_LOCALES, true)) {
-                $locale = $request->user()?->institution?->locale;
+                $user = $request->user();
+                $locale = $user?->locale ?: $user?->institution?->locale;
 
                 if (! $locale || ! in_array($locale, self::SUPPORTED_LOCALES, true)) {
                     $locale = config('app.locale', 'en');
@@ -36,6 +38,7 @@ class SetLocale
         }
 
         app()->setLocale($locale);
+        Carbon::setLocale($locale);
 
         return $next($request);
     }

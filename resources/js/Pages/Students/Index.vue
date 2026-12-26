@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import Pagination from '@/Components/Pagination.vue';
 
 const props = defineProps({
   students: {
@@ -15,6 +16,13 @@ const props = defineProps({
 
 const page = usePage();
 const isRtl = computed(() => page.props.i18n?.direction === 'rtl');
+const can = (perm) => {
+  if (page.props.auth?.user?.is_owner) return true;
+  return (page.props.auth?.permissions || []).includes(perm);
+};
+const canCreateStudent = computed(() => can('students:create'));
+const canEditStudent = computed(() => can('students:edit'));
+const canLogHifz = computed(() => can('hifz:record'));
 
 const search = ref(props.filters.search || '');
 const status = ref(props.filters.status || '');
@@ -116,7 +124,7 @@ const getInitials = (name) => {
 <template>
   <Head title="Students Directory - Beyan" />
 
-  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50/70 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-7xl mx-auto space-y-6">
 
       <!-- Breadcrumbs & Header -->
@@ -146,6 +154,7 @@ const getInitials = (name) => {
         <!-- Quick Action Buttons -->
         <div class="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
           <Link
+            v-if="canLogHifz"
             :href="route('hifz.fast-entry')"
             class="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200/90 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-slate-900 transition-all cursor-pointer"
           >
@@ -154,6 +163,7 @@ const getInitials = (name) => {
           </Link>
 
           <Link
+            v-if="canCreateStudent"
             :href="route('students.create')"
             class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 transition-all cursor-pointer transform active:scale-[0.98]"
           >
@@ -373,6 +383,7 @@ const getInitials = (name) => {
                 <td class="px-6 py-4 whitespace-nowrap text-end text-sm">
                   <div class="flex items-center justify-end gap-1.5">
                     <Link
+                      v-if="canLogHifz"
                       :href="route('hifz.fast-entry', { student_id: student.id })"
                       class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100/80 px-2.5 py-1.5 rounded-lg border border-emerald-200 transition-colors"
                       title="Quick Qur'an entry for this student"
@@ -389,6 +400,7 @@ const getInitials = (name) => {
                     </Link>
 
                     <Link
+                      v-if="canEditStudent"
                       :href="route('students.edit', student.id)"
                       class="inline-flex items-center text-xs font-semibold text-slate-600 hover:text-slate-900 px-2 py-1.5 rounded-lg hover:bg-slate-100 transition-colors"
                       title="Edit student profile"
@@ -422,6 +434,7 @@ const getInitials = (name) => {
                         Clear Filters
                       </button>
                       <Link
+                        v-if="canCreateStudent"
                         :href="route('students.create')"
                         class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 shadow-2xs transition"
                       >
@@ -438,32 +451,14 @@ const getInitials = (name) => {
         <!-- Pagination Bar -->
         <div
           v-if="students.links && students.links.length > 3"
-          class="flex flex-col sm:flex-row sm:items-center sm:justify-between border-t border-slate-200 bg-white px-5 py-3.5 gap-3"
+          class="border-t border-slate-200 bg-white px-5 py-3.5"
         >
-          <div class="text-xs font-medium text-slate-500">
-            Showing <strong class="text-slate-800">{{ students.from || 0 }}</strong> to <strong class="text-slate-800">{{ students.to || 0 }}</strong> of <strong class="text-slate-800">{{ students.total }}</strong> students
-          </div>
-
-          <div class="flex items-center gap-1 flex-wrap">
-            <template v-for="(link, key) in students.links" :key="key">
-              <Link
-                v-if="link.url"
-                :href="link.url"
-                v-html="link.label"
-                :class="[
-                  'px-3 py-1.5 text-xs rounded-lg border font-semibold transition-all',
-                  link.active
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                ]"
-              />
-              <span
-                v-else
-                v-html="link.label"
-                class="px-3 py-1.5 text-xs rounded-lg border border-slate-200/60 text-slate-300 cursor-not-allowed select-none"
-              />
-            </template>
-          </div>
+          <Pagination
+            :links="students.links"
+            :from="students.from"
+            :to="students.to"
+            :total="students.total"
+          />
         </div>
       </div>
 

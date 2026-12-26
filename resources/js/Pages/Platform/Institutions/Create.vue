@@ -1,26 +1,46 @@
 <script setup>
+import { watch } from 'vue';
 import { useForm, Link } from '@inertiajs/vue3';
 import PlatformLayout from '@/Layouts/PlatformLayout.vue';
 
 const props = defineProps({
     plans: Array,
     prefill: Object,
+    defaultTrialDays: {
+        type: Number,
+        default: 14,
+    },
 });
+
+const slugify = (val) =>
+    String(val || '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
 
 const form = useForm({
     name: props.prefill?.name || '',
-    slug: '',
+    slug: slugify(props.prefill?.name || ''),
     mode: props.prefill?.mode || 'hybrid',
     timezone: 'Africa/Addis_Ababa',
     currency: 'ETB',
-    locale: 'am',
+    locale: 'en',
     country: 'ET',
-    subscription_plan: 'starter',
-    trial_days: 14,
-    owner_name: 'Ustadh ' + (props.prefill?.name ? props.prefill.name.split(' ')[0] : 'Admin'),
+    subscription_plan: 'trial',
+    trial_days: props.defaultTrialDays || 14,
+    owner_name: props.prefill?.name ? `Ustadh ${props.prefill.name.split(' ')[0]}` : '',
     owner_email: props.prefill?.email || '',
     owner_phone: props.prefill?.phone || '',
-    owner_password: 'Password123!',
+    owner_password: '',
+    demo_request_id: props.prefill?.demo_request_id || '',
+});
+
+let slugEditedManually = Boolean(form.slug);
+watch(() => form.name, (newName) => {
+    if (!slugEditedManually) {
+        form.slug = slugify(newName);
+    }
 });
 
 const submit = () => {

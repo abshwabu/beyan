@@ -30,8 +30,17 @@ class PlatformImpersonationController extends Controller
 
         $institution = Institution::findOrFail($institutionId);
 
-        // Find institution owner or first admin user
-        $targetUser = $institution->users()->where('role', 'owner')->first()
+        if ($institution->status !== 'active') {
+            return back()->with('error', "Cannot impersonate '{$institution->name}' while its status is {$institution->status}. Activate it first.");
+        }
+
+        // Find institution owner or admin user (never arbitrary student/guardian)
+        $targetUser = $institution->users()
+            ->whereIn('role', ['owner', 'Owner'])
+            ->first()
+            ?? $institution->users()
+                ->whereIn('role', ['admin', 'Admin'])
+                ->first()
             ?? $institution->users()->first();
 
         if (! $targetUser) {
@@ -50,6 +59,10 @@ class PlatformImpersonationController extends Controller
             'expires_at' => Carbon::createFromTimestamp($expiresAt)->toIso8601String(),
         ]);
 
+        // Log in as target user and regenerate session before attaching impersonation markers
+        Auth::login($targetUser);
+        $request->session()->regenerate();
+
         // Set impersonation session markers
         $request->session()->put('impersonator_id', $admin->id);
         $request->session()->put('impersonator_name', $admin->name);
@@ -57,9 +70,6 @@ class PlatformImpersonationController extends Controller
         $request->session()->put('impersonated_user_id', $targetUser->id);
         $request->session()->put('impersonation_reason', $validated['reason']);
         $request->session()->put('impersonation_expires_at', $expiresAt);
-
-        // Log in as target user
-        Auth::login($targetUser);
 
         return redirect()->route('dashboard')
             ->with('success', "Support session active for '{$institution->name}'. Auto-expires in 30 minutes.");
@@ -78,7 +88,7 @@ class PlatformImpersonationController extends Controller
         }
 
         $originalAdmin = User::withoutInstitutionScope()->find($impersonatorId);
-        $institution = $institutionId ? Institution::find($institutionId) : null;
+        $institution = $institutionId ? Institution::withTrashed()->find($institutionId) : null;
 
         if ($institution) {
             $institution->recordAudit('impersonation_stopped', null, [
@@ -100,9 +110,16 @@ class PlatformImpersonationController extends Controller
 
         if ($originalAdmin) {
             Auth::login($originalAdmin);
+            $request->session()->regenerate();
+        } else {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('login')->with('error', 'Original platform admin account is no longer available.');
         }
 
-        $redirectRoute = $institution
+        $redirectRoute = $institution && ! $institution->trashed()
             ? route('platform.institutions.show', $institution->id)
             : route('platform.overview');
 

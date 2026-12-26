@@ -74,7 +74,10 @@ const copyLink = (id, url) => {
 const searchQuery = ref('');
 const roleFilter = ref('all');
 
+const normalizeRole = (r) => String(r || '').toLowerCase().trim().replace(/\s+/g, '_');
+
 const filteredStaff = computed(() => {
+  const targetRole = normalizeRole(roleFilter.value);
   return props.staff.filter((s) => {
     const matchesSearch =
       s.name.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
@@ -82,8 +85,8 @@ const filteredStaff = computed(() => {
       (s.phone && s.phone.includes(searchQuery.value));
     const matchesRole =
       roleFilter.value === 'all' ||
-      s.role === roleFilter.value ||
-      (s.roles && s.roles.includes(roleFilter.value));
+      normalizeRole(s.role) === targetRole ||
+      (s.roles && s.roles.some((r) => normalizeRole(r) === targetRole));
     return matchesSearch && matchesRole;
   });
 });
@@ -110,7 +113,7 @@ const getRoleBadgeClass = (role) => {
 <template>
   <Head title="Staff & Users Management - Beyan" />
 
-  <div class="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8" dir="ltr">
+  <div class="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
     <div class="max-w-6xl mx-auto space-y-6">
 
       <!-- Breadcrumbs & Navigation -->
@@ -262,7 +265,7 @@ const getRoleBadgeClass = (role) => {
               <option value="owner">Owner</option>
               <option value="admin">Admin</option>
               <option value="teacher">Teacher</option>
-              <option value="academic coordinator">Academic Coordinator</option>
+              <option value="academic_coordinator">Academic Coordinator</option>
               <option value="accountant">Accountant</option>
               <option value="receptionist">Receptionist</option>
             </select>
@@ -342,7 +345,8 @@ const getRoleBadgeClass = (role) => {
                   >
                     Remove
                   </button>
-                  <span v-else class="text-slate-400 text-[10px] italic">Primary Owner</span>
+                  <span v-else-if="user.role === 'owner'" class="text-slate-400 text-[10px] italic">Primary Owner</span>
+                  <span v-else class="text-slate-400 text-[10px] italic">You</span>
                 </td>
               </tr>
 

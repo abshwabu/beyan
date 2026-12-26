@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 
 const props = defineProps({
   plans: {
@@ -9,13 +9,16 @@ const props = defineProps({
   },
 });
 
+const page = usePage();
+const currency = computed(() => page.props.tenant?.currency || 'ETB');
+
 const showCreateModal = ref(false);
 const form = useForm({
   name: '',
   code: '',
   period_type: 'monthly',
-  amount: 1500, // in ETB
-  currency: 'ETB',
+  amount: 1500,
+  currency: page.props.tenant?.currency || 'ETB',
   description: '',
 });
 
@@ -35,9 +38,10 @@ const submit = () => {
   });
 };
 
-const formatCurrency = (minorUnits) => {
-  if (minorUnits === null || minorUnits === undefined) return '0.00 ETB';
-  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ETB';
+const formatCurrency = (minorUnits, planCurrency = null) => {
+  const curr = planCurrency || currency.value;
+  if (minorUnits === null || minorUnits === undefined) return `0.00 ${curr}`;
+  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + curr;
 };
 </script>
 
@@ -89,7 +93,7 @@ const formatCurrency = (minorUnits) => {
 
           <div class="pt-4 border-t border-slate-100 mt-6 flex justify-between items-baseline">
             <span class="text-xs text-slate-500">Standard Rate:</span>
-            <span class="text-xl font-black text-emerald-800">{{ formatCurrency(plan.amount) }}</span>
+            <span class="text-xl font-black text-emerald-800">{{ formatCurrency(plan.amount, plan.currency) }}</span>
           </div>
         </div>
 
@@ -104,6 +108,9 @@ const formatCurrency = (minorUnits) => {
           <h3 class="text-base font-bold text-slate-900">Create Tuition Fee Plan</h3>
 
           <form @submit.prevent="submit" class="space-y-3">
+            <div v-if="Object.keys(form.errors).length > 0" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5">
+              <p v-for="(msg, field) in form.errors" :key="field" class="font-medium">{{ msg }}</p>
+            </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Plan Name</label>
               <input type="text" v-model="form.name" placeholder="e.g. Hifz Program Monthly Tuition" class="w-full rounded-xl border-slate-300 text-xs" required />
@@ -126,7 +133,7 @@ const formatCurrency = (minorUnits) => {
             </div>
 
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Amount (ETB)</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Amount ({{ currency }})</label>
               <input type="number" step="1" min="1" v-model="form.amount" class="w-full rounded-xl border-slate-300 text-sm font-bold" required />
             </div>
 

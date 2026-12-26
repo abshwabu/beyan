@@ -1,29 +1,51 @@
 <script setup>
-import { ref } from 'vue';
-import { router, Link } from '@inertiajs/vue3';
+import { ref, computed } from 'vue';
+import { router, Link, useForm, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/Layouts/PlatformLayout.vue';
 
 const props = defineProps({
     institution: Object,
     owner: Object,
+    plans: {
+        type: Array,
+        default: () => [],
+    },
     usage: Object,
     auditLogs: Array,
 });
 
-const trialDays = ref(14);
+const page = usePage();
+const isSuperAdmin = computed(() => page.props.auth?.user?.role === 'platform_super_admin');
+
+const planForm = useForm({
+    subscription_plan: props.institution?.subscription_plan || 'trial',
+    subscription_ends_at: props.institution?.subscription_ends_at
+        ? String(props.institution.subscription_ends_at).slice(0, 10)
+        : '',
+});
+
+const updatePlan = () => {
+    planForm.put(`/platform/institutions/${props.institution.id}/plan`, {
+        preserveScroll: true,
+    });
+};
+
+const trialForm = useForm({
+    days: 14,
+});
 const extendTrial = () => {
-    router.post(`/platform/institutions/${props.institution.id}/extend-trial`, {
-        days: trialDays.value,
+    trialForm.post(`/platform/institutions/${props.institution.id}/extend-trial`, {
+        preserveScroll: true,
     });
 };
 
 const impersonateModalOpen = ref(false);
-const impersonateReason = ref('Assisting administrator with student class enrollments');
+const impersonateForm = useForm({
+    reason: 'Assisting administrator with student class enrollments',
+});
 
 const confirmImpersonate = () => {
-    router.post(`/platform/institutions/${props.institution.id}/impersonate`, {
-        reason: impersonateReason.value,
-    });
+    impersonateForm.post(`/platform/institutions/${props.institution.id}/impersonate`);
 };
 
 const toggleStatus = () => {
@@ -58,9 +80,8 @@ const deleteInstitution = () => {
                 <p class="text-xs text-slate-500 font-mono mt-1">ID: {{ institution.id }} · /{{ institution.slug }} · {{ institution.timezone }}</p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div v-if="isSuperAdmin" class="flex flex-wrap items-center gap-2">
                 <button
-                    v-if="$page.props.auth?.user?.role === 'platform_super_admin'"
                     @click="impersonateModalOpen = true"
                     type="button"
                     class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-900 font-extrabold rounded-xl text-xs shadow-sm transition"
@@ -82,7 +103,6 @@ const deleteInstitution = () => {
                     {{ institution.status === 'active' ? 'Suspend Madrasa' : 'Activate Madrasa' }}
                 </button>
                 <button
-                    v-if="$page.props.auth?.user?.role === 'platform_super_admin'"
                     @click="deleteInstitution"
                     type="button"
                     class="px-3 py-2 bg-slate-200 hover:bg-rose-100 text-slate-600 hover:text-rose-700 rounded-xl text-xs font-bold"
@@ -171,28 +191,60 @@ const deleteInstitution = () => {
             <!-- Right Col: Subscription Controls -->
             <div class="space-y-6">
                 
+                <!-- Change Plan Card -->
+                <div v-if="isSuperAdmin" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+                    <h3 class="text-sm font-bold text-slate-900 mb-2">Change Subscription Plan</h3>
+                    <p class="text-xs text-slate-500 mb-4">Assign or upgrade this madrasa's active subscription plan.</p>
+                    <form @submit.prevent="updatePlan" class="space-y-3 text-xs">
+                        <div>
+                            <label class="block font-bold text-slate-700 uppercase text-[10px] mb-1">Plan</label>
+                            <select v-model="planForm.subscription_plan" class="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                                <option value="trial">Trial (50 students)</option>
+                                <option v-for="p in plans" :key="p.id" :value="p.slug">
+                                    {{ p.name }} ({{ p.student_limit ? p.student_limit + ' students' : 'Unlimited' }})
+                                </option>
+                            </select>
+                            <p v-if="planForm.errors.subscription_plan" class="text-rose-600 mt-1">{{ planForm.errors.subscription_plan }}</p>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-700 uppercase text-[10px] mb-1">Period End Date (optional)</label>
+                            <input v-model="planForm.subscription_ends_at" type="date" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                            <p v-if="planForm.errors.subscription_ends_at" class="text-rose-600 mt-1">{{ planForm.errors.subscription_ends_at }}</p>
+                        </div>
+                        <button
+                            type="submit"
+                            :disabled="planForm.processing"
+                            class="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm disabled:opacity-50"
+                        >
+                            {{ planForm.processing ? 'Updating...' : 'Update Plan' }}
+                        </button>
+                    </form>
+                </div>
+
                 <!-- Extend Trial Card -->
-                <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+                <div v-if="isSuperAdmin" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
                     <h3 class="text-sm font-bold text-slate-900 mb-2">Extend Subscription / Trial</h3>
                     <p class="text-xs text-slate-500 mb-4">Add additional grace or trial days without recording a manual payment.</p>
                     
-                    <div class="flex items-center gap-2 mb-3">
+                    <div class="flex items-center gap-2 mb-2">
                         <input
-                            v-model.number="trialDays"
+                            v-model.number="trialForm.days"
                             type="number"
                             min="1"
-                            max="90"
+                            max="180"
                             class="w-24 px-3 py-2 text-xs border border-slate-300 rounded-xl"
                         />
                         <span class="text-xs text-slate-600 font-medium">days</span>
                         <button
                             @click="extendTrial"
+                            :disabled="trialForm.processing"
                             type="button"
-                            class="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm"
+                            class="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm disabled:opacity-50"
                         >
                             + Extend
                         </button>
                     </div>
+                    <p v-if="trialForm.errors.days" class="text-rose-600 text-xs">{{ trialForm.errors.days }}</p>
                 </div>
 
                 <!-- Record Payment Quick Link -->
@@ -224,18 +276,19 @@ const deleteInstitution = () => {
                 <div class="mb-4">
                     <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Mandatory Justification / Reason:</label>
                     <textarea
-                        v-model="impersonateReason"
+                        v-model="impersonateForm.reason"
                         rows="3"
                         required
                         class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
                     ></textarea>
+                    <p v-if="impersonateForm.errors.reason" class="text-rose-600 text-xs mt-1">{{ impersonateForm.errors.reason }}</p>
                 </div>
                 <div class="flex justify-end gap-2">
                     <button @click="impersonateModalOpen = false" type="button" class="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl hover:bg-slate-200">
                         Cancel
                     </button>
-                    <button @click="confirmImpersonate" type="button" class="px-4 py-2 bg-amber-500 text-slate-900 text-xs font-extrabold rounded-xl hover:bg-amber-600">
-                        Confirm & Log In (30m) &rarr;
+                    <button @click="confirmImpersonate" :disabled="impersonateForm.processing" type="button" class="px-4 py-2 bg-amber-500 text-slate-900 text-xs font-extrabold rounded-xl hover:bg-amber-600 disabled:opacity-50">
+                        {{ impersonateForm.processing ? 'Starting...' : 'Confirm & Log In (30m) →' }}
                     </button>
                 </div>
             </div>

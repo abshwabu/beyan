@@ -91,12 +91,18 @@ class HifzProgressService
             ->orderByDesc('id')
             ->get();
 
-        // Calculate juz coverage from manzil entries
+        // Calculate juz coverage from manzil entries (any surah falling within a Juz's start..end range)
         $manzilSurahs = $manzilEntries->pluck('surah_number')->unique()->all();
         $coveredJuzNumbers = QuranJuz::query()
             ->get()
             ->filter(function (QuranJuz $juz) use ($manzilSurahs) {
-                return in_array($juz->start_surah_number, $manzilSurahs, true) || in_array($juz->end_surah_number, $manzilSurahs, true);
+                foreach ($manzilSurahs as $surahNum) {
+                    if ($surahNum >= $juz->start_surah_number && $surahNum <= $juz->end_surah_number) {
+                        return true;
+                    }
+                }
+
+                return false;
             })
             ->pluck('number')
             ->values()

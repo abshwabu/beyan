@@ -6,10 +6,12 @@ use App\Domain\Academics\Models\ClassSession;
 use App\Domain\Attendance\Models\AttendanceRecord;
 use App\Domain\Attendance\Policies\AttendancePolicy;
 use App\Domain\Auth\Models\User;
+use App\Domain\Students\Models\Student;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class RecordSessionAttendanceAction
 {
@@ -69,9 +71,28 @@ class RecordSessionAttendanceAction
             $now = now();
             $upsertRows = [];
 
+            $requestedStudentIds = collect($records)
+                ->pluck('student_id')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            $validStudentIds = Student::withoutInstitutionScope()
+                ->where('institution_id', $session->institution_id)
+                ->whereIn('id', $requestedStudentIds)
+                ->pluck('id')
+                ->flip();
+
             foreach ($records as $item) {
                 if (empty($item['student_id']) || empty($item['status'])) {
                     continue;
+                }
+
+                if (! $validStudentIds->has($item['student_id'])) {
+                    throw ValidationException::withMessages([
+                        'records' => ['One or more students do not belong to this institution.'],
+                    ]);
                 }
 
                 $note = $item['note'] ?? null;

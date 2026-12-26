@@ -36,17 +36,19 @@ class RecordPaymentAction
         /** @var FeeInvoice $invoice */
         $invoice = FeeInvoice::query()->findOrFail($invoiceId);
 
-        // 1. Idempotency Check: if payment with this key already exists, return it safely without duplicate
-        $existing = Payment::query()
-            ->where('institution_id', $invoice->institution_id)
-            ->where('idempotency_key', $idempotencyKey)
-            ->first();
-
-        if ($existing) {
-            return $existing->load(['invoice.student', 'recorder']);
+        if ($invoice->status === 'void') {
+            throw ValidationException::withMessages([
+                'fee_invoice_id' => ['Cannot record a payment against a void invoice.'],
+            ]);
         }
 
         // Amount in minor units (e.g. cents)
+        if (! isset($data['amount_minor_units']) && ! isset($data['amount'])) {
+            throw ValidationException::withMessages([
+                'amount' => ['A payment amount is required.'],
+            ]);
+        }
+
         $amount = isset($data['amount_minor_units'])
             ? (int) $data['amount_minor_units']
             : (int) round(((float) $data['amount']) * 100);
@@ -63,6 +65,22 @@ class RecordPaymentAction
         return DB::transaction(function () use ($institution, $invoice, $amount, $data, $idempotencyKey) {
             // Lock invoice for write inside the immediate transaction
             $lockedInvoice = FeeInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
+            // Idempotency check inside the transaction to prevent concurrent duplicates
+            $existing = Payment::query()
+                ->where('institution_id', $lockedInvoice->institution_id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if ($existing) {
+                return $existing->load(['invoice.student', 'recorder']);
+            }
+
+            if ($lockedInvoice->status === 'void') {
+                throw ValidationException::withMessages([
+                    'fee_invoice_id' => ['Cannot record a payment against a void invoice.'],
+                ]);
+            }
 
             $paymentNumber = $this->numberGenerator->nextPaymentNumber($institution);
 

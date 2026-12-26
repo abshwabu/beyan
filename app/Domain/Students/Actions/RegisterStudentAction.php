@@ -8,6 +8,7 @@ use App\Domain\Auth\Models\User;
 use App\Domain\Finance\Actions\GenerateInvoiceAction;
 use App\Domain\Institution\Models\Institution;
 use App\Domain\Institution\Tenancy\TenantManager;
+use App\Domain\Platform\Services\PlanLimitService;
 use App\Domain\Students\Models\Guardian;
 use App\Domain\Students\Models\Student;
 use App\Domain\Students\Services\StudentIdGenerator;
@@ -15,6 +16,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -63,6 +65,8 @@ class RegisterStudentAction
         $institution = Institution::findOrFail($institutionId);
 
         return DB::transaction(function () use ($data, $institution) {
+            app(PlanLimitService::class)->ensureCanAddStudent($institution);
+
             $admissionDate = ! empty($data['admission_date'])
                 ? Carbon::parse($data['admission_date'])
                 : Carbon::today();
@@ -152,14 +156,22 @@ class RegisterStudentAction
                     // Optional User account creation for guardian
                     if (! empty($gData['create_account']) && ! empty($gData['email'])) {
                         $email = strtolower(trim($gData['email']));
-                        $guardianUser = User::withoutInstitutionScope()->where('email', $email)->first();
+                        $guardianUser = User::withoutInstitutionScope()
+                            ->whereRaw('LOWER(email) = ?', [$email])
+                            ->first();
+
+                        if ($guardianUser && $guardianUser->institution_id !== $institution->id) {
+                            throw ValidationException::withMessages([
+                                "guardians.{$index}.email" => ['This email address is already registered with another account.'],
+                            ]);
+                        }
 
                         if (! $guardianUser) {
                             $guardianUser = User::withoutInstitutionScope()->create([
                                 'institution_id' => $institution->id,
                                 'name' => $gData['full_name'],
                                 'email' => $email,
-                                'password' => Hash::make(Str::random(16)),
+                                'password' => Hash::make(Str::random(24)),
                                 'role' => 'guardian',
                                 'email_verified_at' => Carbon::now(),
                             ]);

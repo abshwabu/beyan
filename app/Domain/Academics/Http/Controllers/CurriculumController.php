@@ -26,7 +26,12 @@ class CurriculumController extends Controller
      */
     public function index(Request $request): Response|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:view') && ! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to view curriculums.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $curriculums = Curriculum::where('institution_id', $institutionId)
             ->with(['course', 'creator', 'parts'])
@@ -59,6 +64,10 @@ class CurriculumController extends Controller
     public function store(Request $request): RedirectResponse|JsonResponse
     {
         $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isTeacher() && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to create curriculums.');
+        }
+
         $institutionId = $user->institution_id;
 
         $validated = $request->validate([
@@ -118,7 +127,12 @@ class CurriculumController extends Controller
      */
     public function show(Request $request, string $id): Response|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:view') && ! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to view curriculum details.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $curriculum = Curriculum::where('institution_id', $institutionId)
             ->with(['course', 'creator', 'parts'])
@@ -150,7 +164,12 @@ class CurriculumController extends Controller
      */
     public function destroy(Request $request, string $id): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isTeacher() && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to delete curriculums.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $curriculum = Curriculum::where('institution_id', $institutionId)->findOrFail($id);
         $title = $curriculum->title;
@@ -169,7 +188,12 @@ class CurriculumController extends Controller
      */
     public function storePart(Request $request, string $curriculumId): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isTeacher() && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to manage curriculum parts.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $curriculum = Curriculum::where('institution_id', $institutionId)->findOrFail($curriculumId);
 
@@ -199,7 +223,12 @@ class CurriculumController extends Controller
      */
     public function destroyPart(Request $request, string $curriculumId, string $partId): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isTeacher() && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to delete curriculum parts.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $part = CurriculumPart::where('institution_id', $institutionId)
             ->where('curriculum_id', $curriculumId)
@@ -219,7 +248,12 @@ class CurriculumController extends Controller
      */
     public function tracker(Request $request): Response|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:view') && ! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to access progress tracker.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $courses = Course::where('institution_id', $institutionId)
             ->where('status', 'active')
@@ -285,17 +319,21 @@ class CurriculumController extends Controller
     public function storeProgress(Request $request): RedirectResponse|JsonResponse
     {
         $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isTeacher() && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to record curriculum progress.');
+        }
+
         $institutionId = $user->institution_id;
 
         $validated = $request->validate([
             'target_type' => ['required', 'string', 'in:student,class'],
-            'student_id' => ['required_if:target_type,student', 'nullable', 'string'],
-            'class_group_id' => ['required_if:target_type,class', 'nullable', 'string'],
+            'student_id' => ['required_if:target_type,student', 'nullable', 'string', Rule::exists('students', 'id')->where('institution_id', $institutionId)],
+            'class_group_id' => ['required_if:target_type,class', 'nullable', 'string', Rule::exists('class_groups', 'id')->where('institution_id', $institutionId)],
             'student_ids' => ['nullable', 'array'],
-            'student_ids.*' => ['string'],
-            'course_id' => ['nullable', 'string'],
-            'curriculum_id' => ['nullable', 'string'],
-            'curriculum_part_id' => ['nullable', 'string'],
+            'student_ids.*' => ['string', Rule::exists('students', 'id')->where('institution_id', $institutionId)],
+            'course_id' => ['nullable', 'string', Rule::exists('courses', 'id')->where('institution_id', $institutionId)],
+            'curriculum_id' => ['nullable', 'string', Rule::exists('curriculums', 'id')->where('institution_id', $institutionId)],
+            'curriculum_part_id' => ['nullable', 'string', Rule::exists('curriculum_parts', 'id')->where('institution_id', $institutionId)],
             'date' => ['required', 'date'],
             'status' => ['required', 'string', 'in:not_started,in_progress,completed,needs_review'],
             'custom_comment' => ['nullable', 'string', 'max:2000'],

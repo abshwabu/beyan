@@ -18,7 +18,12 @@ class CourseController extends Controller
      */
     public function index(Request $request): Response|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:view') && ! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to view courses.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $courses = Course::where('institution_id', $institutionId)
             ->withCount('classGroups')
@@ -55,7 +60,12 @@ class CourseController extends Controller
      */
     public function store(Request $request): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to create courses.');
+        }
+
+        $institutionId = $user->institution_id;
 
         // Clean up learning objectives if sent as comma-separated or newline string
         if ($request->has('learning_objectives') && is_string($request->input('learning_objectives'))) {
@@ -108,7 +118,12 @@ class CourseController extends Controller
      */
     public function update(Request $request, string $id): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to update courses.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $course = Course::where('institution_id', $institutionId)
             ->where('id', $id)
@@ -165,7 +180,12 @@ class CourseController extends Controller
      */
     public function destroy(Request $request, string $id): RedirectResponse|JsonResponse
     {
-        $institutionId = $request->user()->institution_id;
+        $user = $request->user();
+        if (! $user->can('academics:manage') && ! $user->isOwner()) {
+            abort(403, 'Unauthorized to delete courses.');
+        }
+
+        $institutionId = $user->institution_id;
 
         $course = Course::where('institution_id', $institutionId)
             ->where('id', $id)

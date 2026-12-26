@@ -60,6 +60,14 @@ class PlatformAuditLogController extends Controller
             $query->where('action', 'like', "%{$event}%");
         }
 
+        if ($from = $request->query('date_from')) {
+            $query->whereDate('created_at', '>=', $from);
+        }
+
+        if ($to = $request->query('date_to')) {
+            $query->whereDate('created_at', '<=', $to);
+        }
+
         $logs = $query->get();
 
         $headers = [
@@ -67,7 +75,15 @@ class PlatformAuditLogController extends Controller
             'Content-Disposition' => 'attachment; filename="platform-audit-logs-'.date('Y-m-d').'.csv"',
         ];
 
-        return response()->stream(function () use ($logs) {
+        $sanitize = static function (mixed $v): mixed {
+            if (! is_string($v) || $v === '') {
+                return $v;
+            }
+
+            return preg_match('/^[=+\-@\t\r]/', $v) === 1 ? "'".$v : $v;
+        };
+
+        return response()->stream(function () use ($logs, $sanitize) {
             $handle = fopen('php://output', 'w');
             fprintf($handle, chr(0xEF).chr(0xBB).chr(0xBF));
 
@@ -83,16 +99,16 @@ class PlatformAuditLogController extends Controller
             ]);
 
             foreach ($logs as $l) {
-                fputcsv($handle, [
+                fputcsv($handle, array_map($sanitize, [
                     $l->id,
                     $l->action,
                     $l->institution_id ?? 'Platform',
                     $l->user?->name ?? 'System',
                     $l->ip_address ?? '',
                     $l->created_at->format('Y-m-d H:i:s'),
-                    json_encode($l->old_values, JSON_UNESCAPED_UNICODE),
-                    json_encode($l->new_values, JSON_UNESCAPED_UNICODE),
-                ]);
+                    json_encode($l->old_values, JSON_UNESCAPED_UNICODE) ?: '',
+                    json_encode($l->new_values, JSON_UNESCAPED_UNICODE) ?: '',
+                ]));
             }
 
             fclose($handle);

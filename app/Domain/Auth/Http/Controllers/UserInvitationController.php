@@ -5,6 +5,8 @@ namespace App\Domain\Auth\Http\Controllers;
 use App\Domain\Auth\Actions\InviteUserAction;
 use App\Domain\Auth\Models\User;
 use App\Domain\Auth\Models\UserInvitation;
+use App\Domain\Platform\Services\PlanLimitService;
+use App\Domain\Teachers\Models\Teacher;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -13,6 +15,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -20,6 +23,14 @@ use Spatie\Permission\PermissionRegistrar;
 
 class UserInvitationController extends Controller
 {
+    public const ASSIGNABLE_ROLES = [
+        'Admin',
+        'Academic Coordinator',
+        'Teacher',
+        'Accountant',
+        'Receptionist',
+    ];
+
     public function __construct(
         protected InviteUserAction $inviteUserAction
     ) {}
@@ -29,15 +40,30 @@ class UserInvitationController extends Controller
      */
     public function store(Request $request): JsonResponse|RedirectResponse
     {
+        /** @var User $currentUser */
+        $currentUser = $request->user();
+
+        if (! $currentUser->can('users:invite') && ! $currentUser->isOwner()) {
+            abort(403, 'Unauthorized to invite users to this institution.');
+        }
+
+        if ($institution = $currentUser->institution) {
+            app(PlanLimitService::class)->ensureCanAddUser($institution);
+        }
+
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email'))),
+        ]);
+
         $validated = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'roles' => ['required', 'array', 'min:1'],
-            'roles.*' => ['required', 'string'],
+            'roles.*' => ['required', 'string', Rule::in(self::ASSIGNABLE_ROLES)],
         ]);
 
         $invitation = $this->inviteUserAction->execute([
             'email' => $validated['email'],
-            'roles' => $validated['roles'],
+            'roles' => array_values(array_unique($validated['roles'])),
         ]);
 
         if ($request->wantsJson()) {
@@ -94,12 +120,27 @@ class UserInvitationController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        $user = DB::transaction(function () use ($invitation, $validated) {
+        $email = strtolower(trim($invitation->email));
+
+        if (User::withoutInstitutionScope()->whereRaw('LOWER(email) = ?', [$email])->exists()) {
+            throw ValidationException::withMessages([
+                'email' => 'An account with this email address already exists.',
+            ]);
+        }
+
+        if ($invitation->institution) {
+            app(PlanLimitService::class)->ensureCanAddUser($invitation->institution);
+        }
+
+        $primaryRole = $invitation->roles[0] ?? 'member';
+        $normalizedRole = strtolower(str_replace(' ', '_', $primaryRole));
+
+        $user = DB::transaction(function () use ($invitation, $validated, $email, $normalizedRole) {
             $user = User::withoutInstitutionScope()->create([
                 'institution_id' => $invitation->institution_id,
                 'name' => $validated['name'],
-                'email' => $invitation->email,
-                'role' => $invitation->roles[0] ?? 'member',
+                'email' => $email,
+                'role' => $normalizedRole,
                 'password' => Hash::make($validated['password']),
                 'email_verified_at' => Carbon::now(),
             ]);
@@ -108,12 +149,30 @@ class UserInvitationController extends Controller
             app(PermissionRegistrar::class)->setPermissionsTeamId($invitation->institution_id);
             $user->assignRolesWithAudit(...$invitation->roles);
 
+            // Auto-create Teacher profile if invited as a Teacher
+            if (in_array('Teacher', $invitation->roles, true)) {
+                Teacher::withoutInstitutionScope()->firstOrCreate(
+                    [
+                        'institution_id' => $invitation->institution_id,
+                        'user_id' => $user->id,
+                    ],
+                    [
+                        'full_name' => $user->name,
+                        'email' => $user->email,
+                        'specialization' => 'Hifz & Tajweed',
+                        'qualifications' => ['Certified Instructor'],
+                        'status' => 'active',
+                    ]
+                );
+            }
+
             $invitation->update(['status' => 'accepted']);
 
             return $user;
         });
 
         Auth::login($user);
+        $request->session()->regenerate();
 
         if ($request->wantsJson()) {
             return response()->json([

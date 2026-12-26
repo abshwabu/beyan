@@ -1,5 +1,6 @@
 <script setup>
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 
 const props = defineProps({
   overdueInvoices: {
@@ -8,19 +9,28 @@ const props = defineProps({
   },
 });
 
-const reminderForm = useForm({
-  channel: 'sms',
-});
+const page = usePage();
+const currency = computed(() => page.props.tenant?.currency || 'ETB');
+const selectedChannel = ref('sms');
+const sendingId = ref(null);
 
 const sendReminder = (invoiceId) => {
-  reminderForm.post(route('finance.invoices.remind', invoiceId), {
-    preserveScroll: true,
-  });
+  sendingId.value = invoiceId;
+  router.post(
+    route('finance.invoices.remind', invoiceId),
+    { channel: selectedChannel.value },
+    {
+      preserveScroll: true,
+      onFinish: () => {
+        sendingId.value = null;
+      },
+    }
+  );
 };
 
 const formatCurrency = (minorUnits) => {
-  if (minorUnits === null || minorUnits === undefined) return '0.00 ETB';
-  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ETB';
+  if (minorUnits === null || minorUnits === undefined) return `0.00 ${currency.value}`;
+  return (minorUnits / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + currency.value;
 };
 </script>
 
@@ -41,18 +51,28 @@ const formatCurrency = (minorUnits) => {
           <p class="text-xs text-slate-500">Track unpaid tuition invoices past their due dates and trigger reminders</p>
         </div>
 
-        <Link
-          :href="route('finance.invoices.index')"
-          class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
-        >
-          ← Back to Invoices
-        </Link>
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            v-model="selectedChannel"
+            class="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl focus:border-emerald-500 focus:ring-emerald-500"
+          >
+            <option value="sms">Channel: SMS</option>
+            <option value="email">Channel: Email</option>
+            <option value="whatsapp">Channel: WhatsApp</option>
+          </select>
+          <Link
+            :href="route('finance.invoices.index')"
+            class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+          >
+            ← Back to Invoices
+          </Link>
+        </div>
       </div>
 
       <!-- Overdue Table -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border-collapse">
+          <table class="w-full text-start text-xs border-collapse">
             <thead>
               <tr class="bg-red-50/50 border-b border-red-100 text-red-900 font-bold uppercase tracking-wider">
                 <th class="p-3.5">Invoice #</th>
@@ -61,7 +81,7 @@ const formatCurrency = (minorUnits) => {
                 <th class="p-3.5">Days Overdue</th>
                 <th class="p-3.5">Balance Due</th>
                 <th class="p-3.5">Last Reminder</th>
-                <th class="p-3.5 text-right">Actions</th>
+                <th class="p-3.5 text-end">Actions</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
@@ -87,13 +107,13 @@ const formatCurrency = (minorUnits) => {
                 <td class="p-3.5 text-slate-500">
                   {{ inv.last_reminder_sent_at ? inv.last_reminder_sent_at.slice(0, 10) : 'Never' }}
                 </td>
-                <td class="p-3.5 text-right space-x-2">
+                <td class="p-3.5 text-end space-x-2">
                   <button
                     @click="sendReminder(inv.id)"
-                    :disabled="reminderForm.processing"
-                    class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg shadow-sm transition"
+                    :disabled="sendingId === inv.id"
+                    class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg shadow-sm transition disabled:opacity-50"
                   >
-                    Send Reminder 📲
+                    {{ sendingId === inv.id ? 'Sending...' : 'Send Reminder 📲' }}
                   </button>
                   <Link
                     :href="route('finance.invoices.show', inv.id)"

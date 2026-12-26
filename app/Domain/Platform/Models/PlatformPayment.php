@@ -44,7 +44,7 @@ class PlatformPayment extends Model
 
     public function institution(): BelongsTo
     {
-        return $this->belongsTo(Institution::class, 'institution_id');
+        return $this->belongsTo(Institution::class, 'institution_id')->withTrashed();
     }
 
     public function subscription(): BelongsTo

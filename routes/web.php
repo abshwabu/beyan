@@ -8,12 +8,15 @@ use App\Domain\Academics\Http\Controllers\TeacherTimetableController;
 use App\Domain\Attendance\Http\Controllers\AttendanceController;
 use App\Domain\Auth\Http\Controllers\AuthenticatedSessionController;
 use App\Domain\Auth\Http\Controllers\PasswordResetController;
+use App\Domain\Auth\Http\Controllers\ProfileController;
 use App\Domain\Auth\Http\Controllers\UserInvitationController;
 use App\Domain\Finance\Http\Controllers\FinanceController;
 use App\Domain\Hifz\Http\Controllers\HifzController;
 use App\Domain\Hifz\Http\Controllers\QaidaController;
+use App\Domain\Institution\Http\Controllers\BillingController;
 use App\Domain\Institution\Http\Controllers\DashboardController;
 use App\Domain\Institution\Http\Controllers\InstitutionRegistrationController;
+use App\Domain\Institution\Http\Controllers\InstitutionSettingsController;
 use App\Domain\Institution\Http\Controllers\LandingPageController;
 use App\Domain\Institution\Http\Controllers\StaffController;
 use App\Domain\Platform\Http\Controllers\PlatformAnnouncementController;
@@ -44,19 +47,19 @@ Route::get('/terms', [LandingPageController::class, 'terms'])->name('terms');
 // Authentication Routes
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
-    Route::post('/login', [AuthenticatedSessionController::class, 'store']);
+    Route::post('/login', [AuthenticatedSessionController::class, 'store'])->middleware('throttle:10,1');
 
     Route::get('/forgot-password', [PasswordResetController::class, 'create'])->name('password.request');
-    Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])->name('password.email');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1')->name('password.email');
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'showResetForm'])->name('password.reset');
-    Route::post('/reset-password', [PasswordResetController::class, 'resetPassword'])->name('password.update');
+    Route::post('/reset-password', [PasswordResetController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.update');
 
     Route::get('/register-institution', [InstitutionRegistrationController::class, 'create'])->name('institution.register');
-    Route::post('/register-institution', [InstitutionRegistrationController::class, 'store'])->name('institution.register.store');
+    Route::post('/register-institution', [InstitutionRegistrationController::class, 'store'])->middleware('throttle:5,10')->name('institution.register.store');
 
     // Public invitation acceptance
-    Route::get('/invitations/{token}/accept', [UserInvitationController::class, 'showAccept'])->name('invitations.accept');
-    Route::post('/invitations/{token}/accept', [UserInvitationController::class, 'accept'])->name('invitations.process');
+    Route::get('/invitations/{token}/accept', [UserInvitationController::class, 'showAccept'])->middleware('throttle:20,1')->name('invitations.accept');
+    Route::post('/invitations/{token}/accept', [UserInvitationController::class, 'accept'])->middleware('throttle:10,1')->name('invitations.process');
 });
 
 // Authenticated Logout
@@ -77,62 +80,63 @@ Route::middleware(['auth', 'platform.admin'])->prefix('platform')->name('platfor
 
     // 2. Institutions Management
     Route::get('/institutions', [PlatformInstitutionController::class, 'index'])->name('institutions.index');
-    Route::get('/institutions/create', [PlatformInstitutionController::class, 'create'])->name('institutions.create');
-    Route::post('/institutions', [PlatformInstitutionController::class, 'store'])->name('institutions.store');
+    Route::get('/institutions/create', [PlatformInstitutionController::class, 'create'])->middleware('platform.super')->name('institutions.create');
+    Route::post('/institutions', [PlatformInstitutionController::class, 'store'])->middleware('platform.super')->name('institutions.store');
     Route::get('/institutions/{id}', [PlatformInstitutionController::class, 'show'])->name('institutions.show');
-    Route::get('/institutions/{id}/edit', [PlatformInstitutionController::class, 'edit'])->name('institutions.edit');
-    Route::put('/institutions/{id}', [PlatformInstitutionController::class, 'update'])->name('institutions.update');
-    Route::delete('/institutions/{id}', [PlatformInstitutionController::class, 'destroy'])->name('institutions.destroy');
-    Route::post('/institutions/{id}/suspend', [PlatformInstitutionController::class, 'suspend'])->name('institutions.suspend');
-    Route::post('/institutions/{id}/activate', [PlatformInstitutionController::class, 'activate'])->name('institutions.activate');
-    Route::post('/institutions/{id}/extend-trial', [PlatformInstitutionController::class, 'extendTrial'])->name('institutions.extend-trial');
-    Route::put('/institutions/{id}/plan', [PlatformInstitutionController::class, 'updatePlan'])->name('institutions.plan');
+    Route::get('/institutions/{id}/edit', [PlatformInstitutionController::class, 'edit'])->middleware('platform.super')->name('institutions.edit');
+    Route::put('/institutions/{id}', [PlatformInstitutionController::class, 'update'])->middleware('platform.super')->name('institutions.update');
+    Route::delete('/institutions/{id}', [PlatformInstitutionController::class, 'destroy'])->middleware('platform.super')->name('institutions.destroy');
+    Route::post('/institutions/{id}/restore', [PlatformInstitutionController::class, 'restore'])->middleware('platform.super')->name('institutions.restore');
+    Route::post('/institutions/{id}/suspend', [PlatformInstitutionController::class, 'suspend'])->middleware('platform.super')->name('institutions.suspend');
+    Route::post('/institutions/{id}/activate', [PlatformInstitutionController::class, 'activate'])->middleware('platform.super')->name('institutions.activate');
+    Route::post('/institutions/{id}/extend-trial', [PlatformInstitutionController::class, 'extendTrial'])->middleware('platform.super')->name('institutions.extend-trial');
+    Route::put('/institutions/{id}/plan', [PlatformInstitutionController::class, 'updatePlan'])->middleware('platform.super')->name('institutions.plan');
 
     // Impersonate owner (Super Admin only)
     Route::post('/institutions/{id}/impersonate', [PlatformImpersonationController::class, 'start'])
         ->middleware('platform.super')
         ->name('institutions.impersonate');
 
-    // 3. Plans CRUD
-    Route::resource('plans', PlatformPlanController::class);
+    // 3. Plans CRUD (no unused show route)
+    Route::resource('plans', PlatformPlanController::class)->except(['show']);
 
     // Subscriptions
     Route::get('/subscriptions', [PlatformSubscriptionController::class, 'index'])->name('subscriptions.index');
-    Route::post('/subscriptions/{id}/extend', [PlatformSubscriptionController::class, 'extend'])->name('subscriptions.extend');
+    Route::post('/subscriptions/{id}/extend', [PlatformSubscriptionController::class, 'extend'])->middleware('platform.super')->name('subscriptions.extend');
 
     // 4. Manual Subscription Payments
     Route::get('/payments', [PlatformPaymentController::class, 'index'])->name('payments.index');
-    Route::post('/payments', [PlatformPaymentController::class, 'store'])->name('payments.store');
-    Route::post('/payments/{id}/reverse', [PlatformPaymentController::class, 'reverse'])->name('payments.reverse');
+    Route::post('/payments', [PlatformPaymentController::class, 'store'])->middleware('platform.super')->name('payments.store');
+    Route::post('/payments/{id}/reverse', [PlatformPaymentController::class, 'reverse'])->middleware('platform.super')->name('payments.reverse');
     Route::get('/payments/{id}/receipt', [PlatformPaymentController::class, 'receipt'])->name('payments.receipt');
-    Route::get('/payments/export', [PlatformPaymentController::class, 'export'])->name('payments.export');
+    Route::get('/payments/export', [PlatformPaymentController::class, 'export'])->middleware('platform.super')->name('payments.export');
 
     // 5. Demo Requests
     Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index'])->name('demo-requests.index');
-    Route::put('/demo-requests/{id}', [PlatformDemoRequestController::class, 'updateStatus'])->name('demo-requests.update');
-    Route::get('/demo-requests/{id}/convert', [PlatformDemoRequestController::class, 'convert'])->name('demo-requests.convert');
+    Route::put('/demo-requests/{id}', [PlatformDemoRequestController::class, 'updateStatus'])->middleware('platform.super')->name('demo-requests.update');
+    Route::get('/demo-requests/{id}/convert', [PlatformDemoRequestController::class, 'convert'])->middleware('platform.super')->name('demo-requests.convert');
 
     // 6. Platform Announcements
     Route::get('/announcements', [PlatformAnnouncementController::class, 'index'])->name('announcements.index');
-    Route::post('/announcements', [PlatformAnnouncementController::class, 'store'])->name('announcements.store');
-    Route::put('/announcements/{id}', [PlatformAnnouncementController::class, 'update'])->name('announcements.update');
-    Route::delete('/announcements/{id}', [PlatformAnnouncementController::class, 'destroy'])->name('announcements.destroy');
+    Route::post('/announcements', [PlatformAnnouncementController::class, 'store'])->middleware('platform.super')->name('announcements.store');
+    Route::put('/announcements/{id}', [PlatformAnnouncementController::class, 'update'])->middleware('platform.super')->name('announcements.update');
+    Route::delete('/announcements/{id}', [PlatformAnnouncementController::class, 'destroy'])->middleware('platform.super')->name('announcements.destroy');
 
-    // 7. System Health & Settings
+    // 7. System Health & Settings (Super Admin only for backups & settings)
     Route::get('/health', [PlatformSystemHealthController::class, 'index'])->name('health.index');
-    Route::post('/health/backup', [PlatformSystemHealthController::class, 'triggerBackup'])->name('health.backup');
-    Route::get('/settings', [PlatformSettingsController::class, 'index'])->name('settings.index');
-    Route::put('/settings', [PlatformSettingsController::class, 'update'])->name('settings.update');
+    Route::post('/health/backup', [PlatformSystemHealthController::class, 'triggerBackup'])->middleware(['platform.super', 'throttle:2,5'])->name('health.backup');
+    Route::get('/settings', [PlatformSettingsController::class, 'index'])->middleware('platform.super')->name('settings.index');
+    Route::put('/settings', [PlatformSettingsController::class, 'update'])->middleware('platform.super')->name('settings.update');
 
     // 8. Platform Staff Management (Super Admin only)
-    Route::get('/staff', [PlatformStaffController::class, 'index'])->name('staff.index');
+    Route::get('/staff', [PlatformStaffController::class, 'index'])->middleware('platform.super')->name('staff.index');
     Route::post('/staff', [PlatformStaffController::class, 'store'])->middleware('platform.super')->name('staff.store');
     Route::put('/staff/{id}', [PlatformStaffController::class, 'update'])->middleware('platform.super')->name('staff.update');
     Route::delete('/staff/{id}', [PlatformStaffController::class, 'destroy'])->middleware('platform.super')->name('staff.destroy');
 
     // Platform Audit Logs
     Route::get('/audit-logs', [PlatformAuditLogController::class, 'index'])->name('audit-logs.index');
-    Route::get('/audit-logs/export', [PlatformAuditLogController::class, 'export'])->name('audit-logs.export');
+    Route::get('/audit-logs/export', [PlatformAuditLogController::class, 'export'])->middleware('platform.super')->name('audit-logs.export');
 });
 
 // Tenant Workspace Routes (Protected by auth and tenant middleware)
@@ -141,6 +145,17 @@ Route::middleware(['auth', 'tenant'])->group(function () {
 
     // Platform Announcement Dismissal
     Route::post('/announcements/{id}/dismiss', [PlatformAnnouncementController::class, 'dismiss'])->name('announcements.dismiss');
+
+    // Tenant Subscription & Billing Portal
+    Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
+    Route::get('/billing/payments/{id}/receipt', [BillingController::class, 'receipt'])->name('billing.payments.receipt');
+
+    // Institution Settings & User Profile
+    Route::get('/settings/institution', [InstitutionSettingsController::class, 'edit'])->name('settings.institution.edit');
+    Route::put('/settings/institution', [InstitutionSettingsController::class, 'update'])->name('settings.institution.update');
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
 
     // User Invitations
     Route::post('/invitations', [UserInvitationController::class, 'store'])->name('invitations.store');
@@ -252,9 +267,6 @@ Route::middleware(['auth', 'tenant'])->group(function () {
     Route::prefix('hifz')->name('hifz.')->group(function () {
         Route::get('/', [HifzController::class, 'index'])->name('index');
         Route::get('/fast-entry', [HifzController::class, 'fastEntry'])->name('fast-entry');
-        Route::get('/fast-entery', [HifzController::class, 'fastEntry']);
-        Route::get('/fast_entry', [HifzController::class, 'fastEntry']);
-        Route::get('/fastentry', [HifzController::class, 'fastEntry']);
         Route::post('/entries', [HifzController::class, 'store'])->name('entries.store');
         Route::get('/students/{student}', [HifzController::class, 'studentProfile'])->name('student.profile');
         Route::post('/students/{student}/targets', [HifzController::class, 'storeTarget'])->name('student.targets.store');

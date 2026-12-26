@@ -1,6 +1,7 @@
 <script setup>
-import { useForm, usePage, Link } from '@inertiajs/vue3';
+import { Head, useForm, usePage, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import LanguageSwitcher from '@/Components/LanguageSwitcher.vue';
 
 const props = defineProps({
     status: String,
@@ -19,7 +20,11 @@ const submit = () => {
 </script>
 
 <template>
-    <div class="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8" dir="ltr">
+    <Head title="Forgot Password - Beyan" />
+    <div class="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
+        <div class="absolute top-4 end-4">
+            <LanguageSwitcher />
+        </div>
         <div class="sm:mx-auto sm:w-full sm:max-w-md">
             <div class="text-center">
                 <h2 class="text-2xl font-bold text-slate-900">Reset your password</h2>
@@ -27,8 +32,11 @@ const submit = () => {
             </div>
 
             <div class="mt-8 bg-white py-8 px-6 shadow-sm border border-slate-200 rounded-2xl sm:px-10">
-                <div v-if="status" class="mb-4 text-sm font-medium text-emerald-600 bg-emerald-50 p-3 rounded-lg border border-emerald-200">
-                    {{ status }}
+                <div v-if="status || page.props.flash?.status" class="mb-4 text-sm font-medium text-emerald-700 bg-emerald-50 p-3 rounded-lg border border-emerald-200">
+                    {{ status || page.props.flash?.status }}
+                </div>
+                <div v-if="page.props.flash?.error" class="mb-4 text-sm font-medium text-rose-700 bg-rose-50 p-3 rounded-lg border border-rose-200">
+                    {{ page.props.flash.error }}
                 </div>
 
                 <form @submit.prevent="submit" class="space-y-6">

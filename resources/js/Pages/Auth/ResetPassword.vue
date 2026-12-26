@@ -1,6 +1,7 @@
 <script setup>
-import { useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import LanguageSwitcher from '@/Components/LanguageSwitcher.vue';
 
 const props = defineProps({
     token: String,
@@ -23,7 +24,11 @@ const submit = () => {
 </script>
 
 <template>
-    <div class="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8" dir="ltr">
+    <Head title="Reset Password - Beyan" />
+    <div class="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
+        <div class="absolute top-4 end-4">
+            <LanguageSwitcher />
+        </div>
         <div class="sm:mx-auto sm:w-full sm:max-w-md">
             <div class="text-center">
                 <h2 class="text-2xl font-bold text-slate-900">Set a new password</h2>
@@ -31,6 +36,9 @@ const submit = () => {
             </div>
 
             <div class="mt-8 bg-white py-8 px-6 shadow-sm border border-slate-200 rounded-2xl sm:px-10">
+                <div v-if="page.props.flash?.error" class="mb-4 text-sm font-medium text-rose-700 bg-rose-50 p-3 rounded-lg border border-rose-200">
+                    {{ page.props.flash.error }}
+                </div>
                 <form @submit.prevent="submit" class="space-y-6">
                     <div>
                         <label class="block text-sm font-medium text-slate-700">Email Address</label>
@@ -53,6 +61,11 @@ const submit = () => {
                         <button type="submit" :disabled="form.processing" class="w-full flex justify-center py-2 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition-colors">
                             {{ form.processing ? 'Resetting...' : 'Reset Password' }}
                         </button>
+                    </div>
+                    <div class="text-center pt-2">
+                        <Link href="/login" class="text-xs text-slate-600 hover:text-slate-900">
+                            &larr; Back to login
+                        </Link>
                     </div>
                 </form>
             </div>
