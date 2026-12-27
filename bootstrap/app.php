@@ -3,6 +3,7 @@
 use App\Domain\Institution\Tenancy\ResolveTenantInstitution;
 use App\Domain\Platform\Http\Middleware\CheckImpersonationExpiry;
 use App\Domain\Platform\Http\Middleware\CheckMaintenanceMode;
+use App\Domain\Platform\Http\Middleware\EnforceActiveSubscriptionForWrites;
 use App\Domain\Platform\Http\Middleware\EnsurePlatformAdmin;
 use App\Domain\Platform\Http\Middleware\EnsurePlatformSuperAdminOnly;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -21,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'tenant' => ResolveTenantInstitution::class,
+            'subscription.writable' => EnforceActiveSubscriptionForWrites::class,
             'platform.admin' => EnsurePlatformAdmin::class,
             'platform.super' => EnsurePlatformSuperAdminOnly::class,
         ]);

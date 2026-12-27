@@ -139,8 +139,8 @@ Route::middleware(['auth', 'platform.admin'])->prefix('platform')->name('platfor
     Route::get('/audit-logs/export', [PlatformAuditLogController::class, 'export'])->middleware('platform.super')->name('audit-logs.export');
 });
 
-// Tenant Workspace Routes (Protected by auth and tenant middleware)
-Route::middleware(['auth', 'tenant'])->group(function () {
+// Tenant Workspace Routes (Protected by auth, tenant resolution, and active-subscription write guard)
+Route::middleware(['auth', 'tenant', 'subscription.writable'])->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
 
     // Platform Announcement Dismissal

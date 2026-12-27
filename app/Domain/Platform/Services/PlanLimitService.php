@@ -5,8 +5,10 @@ namespace App\Domain\Platform\Services;
 use App\Domain\Auth\Models\User;
 use App\Domain\Finance\Models\Plan;
 use App\Domain\Institution\Models\Institution;
+use App\Domain\Platform\Models\PlatformSetting;
 use App\Domain\Students\Models\Student;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class PlanLimitService
@@ -30,12 +32,41 @@ class PlanLimitService
     }
 
     /**
+     * Determine whether an institution's subscription period has ended (placing the workspace in read-only mode).
+     */
+    public function isSubscriptionEnded(Institution $institution): bool
+    {
+        $subscription = $institution->latestSubscription()->first();
+
+        if ($subscription) {
+            if (in_array($subscription->status, ['expired', 'cancelled'], true)) {
+                return true;
+            }
+
+            $endsAt = $subscription->ends_at ?? $subscription->trial_ends_at;
+
+            if ($endsAt && Carbon::now()->greaterThan($endsAt)) {
+                return true;
+            }
+
+            return false;
+        }
+
+        $institutionEndsAt = $institution->fresh()?->subscription_ends_at ?? $institution->subscription_ends_at;
+
+        if ($institutionEndsAt && Carbon::now()->greaterThan($institutionEndsAt)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * Check if an institution can add more students under its current plan.
      */
     public function canAddStudent(Institution $institution): bool
     {
-        $subscription = $institution->latestSubscription;
-        if ($subscription && $subscription->isExpired()) {
+        if ($this->isSubscriptionEnded($institution)) {
             return false;
         }
 
@@ -57,10 +88,9 @@ class PlanLimitService
      */
     public function ensureCanAddStudent(Institution $institution): void
     {
-        $subscription = $institution->latestSubscription;
-        if ($subscription && $subscription->isExpired()) {
+        if ($this->isSubscriptionEnded($institution)) {
             throw ValidationException::withMessages([
-                'plan_limit' => 'Your subscription has expired. Please renew your plan to register or reactivate students.',
+                'plan_limit' => 'Your subscription has ended. Your workspace is currently in read-only mode. Please renew your plan to register or reactivate students.',
             ]);
         }
 
@@ -79,8 +109,7 @@ class PlanLimitService
      */
     public function canAddUser(Institution $institution): bool
     {
-        $subscription = $institution->latestSubscription;
-        if ($subscription && $subscription->isExpired()) {
+        if ($this->isSubscriptionEnded($institution)) {
             return false;
         }
 
@@ -100,10 +129,9 @@ class PlanLimitService
      */
     public function ensureCanAddUser(Institution $institution): void
     {
-        $subscription = $institution->latestSubscription;
-        if ($subscription && $subscription->isExpired()) {
+        if ($this->isSubscriptionEnded($institution)) {
             throw ValidationException::withMessages([
-                'plan_limit' => 'Your subscription has expired. Please renew your plan to add staff members.',
+                'plan_limit' => 'Your subscription has ended. Your workspace is currently in read-only mode. Please renew your plan to add staff members.',
             ]);
         }
 
@@ -200,7 +228,23 @@ class PlanLimitService
         $subscription = $institution->latestSubscription;
         $endsAt = $subscription?->ends_at ?? $subscription?->trial_ends_at ?? $institution->subscription_ends_at;
         $daysRemaining = $endsAt ? (int) Carbon::now()->startOfDay()->diffInDays($endsAt->copy()->startOfDay(), false) : null;
+        $isEnded = $this->isSubscriptionEnded($institution);
         $status = $subscription?->status ?? ($institution->subscription_plan === 'trial' ? 'trial' : 'active');
+        if ($isEnded && ! in_array($status, ['expired', 'grace_period', 'cancelled'], true)) {
+            $status = 'expired';
+        }
+
+        $support = Schema::hasTable('platform_settings')
+            ? [
+                'phone' => PlatformSetting::get('support_phone', '+251 91 123 4567'),
+                'email' => PlatformSetting::get('support_email', 'salam@beyan.io'),
+                'telegram' => PlatformSetting::get('support_telegram', '@beyan_academy'),
+            ]
+            : [
+                'phone' => '+251 91 123 4567',
+                'email' => 'salam@beyan.io',
+                'telegram' => '@beyan_academy',
+            ];
 
         return [
             'plan_name' => $this->getPlanName($institution),
@@ -213,7 +257,9 @@ class PlanLimitService
             'days_remaining' => $daysRemaining,
             'is_trial' => $status === 'trial' || $institution->subscription_plan === 'trial',
             'is_in_grace_period' => $status === 'grace_period',
-            'is_expired' => $status === 'expired',
+            'is_expired' => $isEnded,
+            'is_read_only' => $isEnded,
+            'support' => $support,
             'student_count' => $studentCount,
             'student_limit' => $studentLimit,
             'is_unlimited' => $studentLimit === null,

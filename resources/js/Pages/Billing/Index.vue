@@ -1,7 +1,6 @@
 <script setup>
 import { computed } from 'vue';
 import { Head } from '@inertiajs/vue3';
-import TenantLayout from '@/Layouts/TenantLayout.vue';
 
 const props = defineProps({
   institution: Object,
@@ -28,8 +27,7 @@ const formatMoney = (minorUnits, currency = 'ETB') => {
 <template>
   <Head title="Subscription & Billing" />
 
-  <TenantLayout :institution="institution">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
       <!-- Page Header -->
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -46,15 +44,18 @@ const formatMoney = (minorUnits, currency = 'ETB') => {
         </span>
       </div>
 
-      <!-- Grace Period / Expiring Soon Alert -->
+      <!-- Read-Only / Grace Period / Expiring Soon Alert -->
       <div
-        v-if="usage?.is_in_grace_period || (usage?.days_remaining !== null && usage?.days_remaining <= 7)"
+        v-if="usage?.is_read_only || usage?.is_expired || usage?.is_in_grace_period || (usage?.days_remaining !== null && usage?.days_remaining <= 7)"
         class="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-        :class="usage?.is_in_grace_period ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-amber-50 border-amber-200 text-amber-900'"
+        :class="(usage?.is_read_only || usage?.is_expired || usage?.is_in_grace_period) ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-amber-50 border-amber-200 text-amber-900'"
       >
         <div>
           <p class="font-bold text-sm">
-            <template v-if="usage?.is_in_grace_period">
+            <template v-if="usage?.is_read_only || usage?.is_expired">
+              Your {{ usage.plan_name }} subscription has ended — Read-Only Mode is active.
+            </template>
+            <template v-else-if="usage?.is_in_grace_period">
               Your subscription is currently in its {{ usage.grace_days }}-day grace period.
             </template>
             <template v-else-if="usage?.days_remaining <= 0">
@@ -65,7 +66,12 @@ const formatMoney = (minorUnits, currency = 'ETB') => {
             </template>
           </p>
           <p class="text-xs opacity-85 mt-0.5">
-            Contact Beyan Support via phone, Telegram, or email below to renew via CBE Bank Transfer or Telebirr without service interruption.
+            <template v-if="usage?.is_read_only || usage?.is_expired">
+              You can still browse and view all your records, but creating and editing are paused. Contact Beyan Support below to pay via CBE Bank Transfer, Telebirr, or Cash and restore full access immediately.
+            </template>
+            <template v-else>
+              Contact Beyan Support via phone, Telegram, or email below to renew via CBE Bank Transfer or Telebirr without service interruption.
+            </template>
           </p>
         </div>
       </div>
@@ -288,5 +294,4 @@ const formatMoney = (minorUnits, currency = 'ETB') => {
         </div>
       </div>
     </div>
-  </TenantLayout>
 </template>

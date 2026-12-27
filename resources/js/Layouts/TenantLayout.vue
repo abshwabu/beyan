@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed } from 'vue';
-import { Link, usePage } from '@inertiajs/vue3';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import LanguageSwitcher from '@/Components/LanguageSwitcher.vue';
+import SubscriptionPaywallModal from '@/Components/SubscriptionPaywallModal.vue';
 import { useI18n } from '@/composables/useI18n';
 
 const props = defineProps({
@@ -26,6 +27,144 @@ const subscription = computed(() => page.props.tenant?.subscription || null);
 const flash = computed(() => page.props.flash || {});
 
 const dismissedFlash = ref(false);
+const paywallModalOpen = ref(false);
+const paywallPayload = ref(null);
+
+const isReadOnly = computed(() => Boolean(subscription.value?.is_read_only || subscription.value?.is_expired));
+const canManageBilling = computed(() => hasPerm('institution:manage-subscription'));
+
+const openPaywallModal = (payload = null) => {
+  paywallPayload.value = payload || {
+    plan_name: subscription.value?.plan_name,
+    ends_at: subscription.value?.ends_at,
+    support: subscription.value?.support,
+  };
+  paywallModalOpen.value = true;
+};
+
+watch(
+  () => page.props.flash?.subscription_paywall,
+  (val) => {
+    if (val) {
+      openPaywallModal(val);
+    }
+  },
+  { immediate: true }
+);
+
+const isWriteFormPath = (pathname) => {
+  const clean = String(pathname || '').replace(/\/+$/, '');
+  if (
+    clean === '/students/create' ||
+    /^\/students\/[^/]+\/edit$/.test(clean) ||
+    clean === '/hifz/fast-entry' ||
+    clean === '/qaida/fast-entry' ||
+    clean === '/fast-entry' ||
+    clean === '/fast-entery' ||
+    clean === '/fast_entry' ||
+    clean === '/fastentry'
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const isAllowedMutationPath = (pathname) => {
+  const clean = String(pathname || '').replace(/\/+$/, '');
+  return (
+    clean === '/logout' ||
+    clean === '/platform/impersonate/stop' ||
+    /^\/announcements\/[^/]+\/dismiss$/.test(clean)
+  );
+};
+
+let removeBeforeListener = null;
+
+onMounted(() => {
+  removeBeforeListener = router.on('before', (event) => {
+    if (!isReadOnly.value) return;
+
+    const visit = event.detail?.visit;
+    if (!visit) return;
+
+    const method = String(visit.method || 'get').toLowerCase();
+    let pathname = '';
+    try {
+      const parsed = typeof visit.url === 'string'
+        ? new URL(visit.url, window.location.origin)
+        : visit.url;
+      pathname = parsed?.pathname || '';
+    } catch {
+      pathname = String(visit.url || '').split('?')[0];
+    }
+
+    if (method !== 'get') {
+      if (isAllowedMutationPath(pathname)) return;
+      event.preventDefault();
+      openPaywallModal();
+      return;
+    }
+
+    if (isWriteFormPath(pathname)) {
+      event.preventDefault();
+      openPaywallModal();
+    }
+  });
+});
+
+onUnmounted(() => {
+  if (typeof removeBeforeListener === 'function') {
+    removeBeforeListener();
+  }
+});
+
+const SAFE_READ_BUTTON_RE = /^(cancel|close|dismiss|reset|clear|clear filters|apply|filter|compare|comparing\.\.\.|generate comparison report|all|all entries|all statuses|active|inactive|unpaid|partial|paid|sabaq|sabqi|manzil|reading|new lesson|revision|lesson test|progress overview|hifz history timeline|period comparison|completions|select all|back|view|print|download|export|✕|×|‹|›|«|»|\d+)$/i;
+const MUTATING_BUTTON_RE = /\b(create|add|new|edit|update|delete|remove|save|record|invite|enroll|unenroll|transfer|upload|change status|change plan|assign plan|refund|reverse|send reminder|issue|set target|configure target|mark all present|dispatch|generate invoice|log next|take attendance|update roll call|set as current|present|absent|late|excused)\b/i;
+
+const handleMainClickCapture = (event) => {
+  if (!isReadOnly.value) return;
+  if (isCurrent('/billing')) return;
+
+  const target = event.target;
+  if (!target || typeof target.closest !== 'function') return;
+
+  const btn = target.closest('button');
+  if (!btn || btn.hasAttribute('data-readonly-allowed')) return;
+
+  // Submit buttons inside non-GET forms always trigger paywall
+  if (btn.type === 'submit') {
+    const form = btn.closest('form');
+    const formMethod = String(form?.getAttribute('method') || 'post').toLowerCase();
+    if (formMethod !== 'get') {
+      event.preventDefault();
+      event.stopPropagation();
+      openPaywallModal();
+      return;
+    }
+  }
+
+  const label = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+  if (!label || SAFE_READ_BUTTON_RE.test(label)) return;
+
+  if (label.startsWith('+') || MUTATING_BUTTON_RE.test(label)) {
+    event.preventDefault();
+    event.stopPropagation();
+    openPaywallModal();
+  }
+};
+
+const handleMainSubmitCapture = (event) => {
+  if (!isReadOnly.value) return;
+  if (isCurrent('/billing')) return;
+
+  const form = event.target;
+  const formMethod = String(form?.getAttribute?.('method') || 'post').toLowerCase();
+  if (formMethod === 'get') return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  openPaywallModal();
+};
 
 const isOwner = computed(() => Boolean(user.value?.is_owner) || user.value?.role === 'owner' || roles.value.includes('Owner'));
 const hasPerm = (perm) => isOwner.value || permissions.value.includes(perm);
@@ -141,6 +280,7 @@ const isItemActive = (item) => {
 
 const showSubscriptionBanner = computed(() => {
   if (!subscription.value) return false;
+  if (isReadOnly.value) return false;
   if (subscription.value.is_in_grace_period) return true;
   if (subscription.value.days_remaining !== null && subscription.value.days_remaining <= 7) return true;
   return false;
@@ -312,6 +452,28 @@ const showSubscriptionBanner = computed(() => {
         </Link>
       </div>
 
+      <!-- Read-Only Mode Banner (Shown to ALL users when subscription has ended) -->
+      <div
+        v-if="isReadOnly"
+        class="bg-rose-600 text-white px-4 py-2.5 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2 border-b border-rose-700 shadow-xs"
+      >
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded bg-white/20 text-white font-extrabold uppercase tracking-wider text-[10px] shrink-0">
+            🔒 {{ t('paywall.banner_badge', 'Read-Only Mode') }}
+          </span>
+          <span>
+            {{ t('paywall.banner_text', 'Your subscription has ended. You can still view all records, but creating or editing is paused until renewal.') }}
+          </span>
+        </div>
+        <button
+          type="button"
+          @click="openPaywallModal()"
+          class="px-3 py-1 rounded-lg bg-white text-rose-700 hover:bg-rose-50 font-extrabold text-xs shadow-xs transition shrink-0"
+        >
+          {{ t('paywall.banner_cta', 'Renew / Pay Now') }}
+        </button>
+      </div>
+
       <!-- Subscription Trial / Grace Period Banner -->
       <div
         v-if="showSubscriptionBanner && hasPerm('institution:manage-subscription')"
@@ -401,9 +563,22 @@ const showSubscriptionBanner = computed(() => {
       </div>
 
       <!-- Page Content -->
-      <main class="flex-1">
+      <main
+        class="flex-1"
+        @click.capture="handleMainClickCapture"
+        @submit.capture="handleMainSubmitCapture"
+      >
         <slot />
       </main>
     </div>
+
+    <!-- Subscription Expired / Payment Required Modal -->
+    <SubscriptionPaywallModal
+      :open="paywallModalOpen"
+      :subscription="subscription"
+      :payload="paywallPayload"
+      :can-manage-billing="canManageBilling"
+      @close="paywallModalOpen = false"
+    />
   </div>
 </template>

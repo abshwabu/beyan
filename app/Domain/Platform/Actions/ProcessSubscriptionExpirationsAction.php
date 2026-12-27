@@ -51,17 +51,17 @@ class ProcessSubscriptionExpirationsAction
             $graceDays = $subscription->grace_days ?? $defaultGraceDays;
             $expirationThreshold = $endsAt->copy()->addDays($graceDays);
 
-            // Scenario A: Subscription is beyond grace period -> Expire & Suspend Institution
+            // Scenario A: Subscription is beyond grace period -> Mark Expired (Read-Only Mode, keep institution accessible for viewing)
             if ($now->greaterThanOrEqualTo($expirationThreshold)) {
                 DB::transaction(function () use ($subscription, $institution) {
                     $oldSubStatus = $subscription->status;
                     $subscription->update(['status' => 'expired']);
 
-                    if ($institution->status !== 'suspended') {
-                        $oldInstStatus = $institution->status;
-                        $institution->update(['status' => 'suspended']);
-                        $institution->recordAudit('subscription_expired_suspended', ['status' => $oldInstStatus], ['status' => 'suspended']);
-                    }
+                    $institution->recordAudit(
+                        'subscription_expired_read_only',
+                        ['subscription_status' => $oldSubStatus],
+                        ['subscription_status' => 'expired', 'access_mode' => 'read_only']
+                    );
 
                     $subscription->recordAudit('status_changed', ['status' => $oldSubStatus], ['status' => 'expired']);
                 });

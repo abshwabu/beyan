@@ -228,4 +228,144 @@ class SubscriptionLifecycleAndLimitsTest extends TestCase
         $this->actingAs($owner)->post(route('logout'))->assertRedirect('/login');
         $this->assertGuest();
     }
+
+    public function test_ended_subscription_allows_read_only_viewing_but_blocks_create_and_edit_with_paywall(): void
+    {
+        $superAdmin = User::withoutInstitutionScope()->create([
+            'name' => 'Super Admin RO',
+            'email' => 'super.ro@lifecycle.test',
+            'password' => bcrypt('Password123!'),
+            'role' => 'platform_super_admin',
+        ]);
+        $superAdmin->assignRole('Platform Super Admin');
+
+        $result = app(RegisterInstitutionAction::class)->execute([
+            'institution_name' => 'Read Only Madrasa',
+            'owner_name' => 'Owner RO',
+            'owner_email' => 'owner.ro@lifecycle.test',
+            'owner_password' => 'Password123!',
+            'plan' => 'starter',
+            'force_trial' => true,
+        ]);
+
+        $institution = $result['institution'];
+        $owner = $result['user'];
+        $subscription = $result['subscription'];
+
+        app(TenantManager::class)->setTenant($institution);
+
+        $existingStudent = Student::create([
+            'institution_id' => $institution->id,
+            'full_name' => 'Existing Student',
+            'student_code' => 'RO-001',
+            'gender' => 'male',
+            'status' => 'active',
+        ]);
+
+        // Expire the subscription past ends_at + grace days
+        $subscription->update([
+            'status' => 'expired',
+            'ends_at' => now()->subDays(10),
+            'trial_ends_at' => now()->subDays(10),
+        ]);
+        $institution->update(['subscription_ends_at' => now()->subDays(10)]);
+
+        // 1. User can still log in and browse all view pages in read-only mode
+        $this->post('/login', [
+            'email' => 'owner.ro@lifecycle.test',
+            'password' => 'Password123!',
+        ])->assertRedirect(route('dashboard'));
+
+        $dashboard = $this->actingAs($owner)->get(route('dashboard'));
+        $dashboard->assertOk();
+        $pageProps = $dashboard->viewData('page')['props'];
+        $this->assertTrue($pageProps['tenant']['subscription']['is_read_only']);
+        $this->assertTrue($pageProps['tenant']['subscription']['is_expired']);
+
+        $this->actingAs($owner)->get(route('students.index'))->assertOk();
+        $this->actingAs($owner)->get(route('students.show', $existingStudent->id))->assertOk();
+        $this->actingAs($owner)->get(route('courses.index'))->assertOk();
+        $this->actingAs($owner)->get(route('finance.invoices.index'))->assertOk();
+        $this->actingAs($owner)->get(route('attendance.index'))->assertOk();
+        $this->actingAs($owner)->get(route('reports.index'))->assertOk();
+        $this->actingAs($owner)->get(route('billing.index'))->assertOk();
+
+        // 2. Trying to open create/edit forms triggers redirect + subscription_paywall modal flash
+        $this->actingAs($owner)->get(route('students.create'))->assertRedirect()->assertSessionHas('subscription_paywall');
+        $this->actingAs($owner)->get(route('students.edit', $existingStudent->id))->assertRedirect()->assertSessionHas('subscription_paywall');
+        $this->actingAs($owner)->get(route('hifz.fast-entry'))->assertRedirect()->assertSessionHas('subscription_paywall');
+        $this->actingAs($owner)->get(route('qaida.fast-entry'))->assertRedirect()->assertSessionHas('subscription_paywall');
+
+        // 3. Trying to create, edit, or delete records via web POST/PUT/DELETE is blocked with paywall flash
+        $this->actingAs($owner)
+            ->post(route('students.store'), [
+                'full_name' => 'Should Not Be Created',
+                'gender' => 'male',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('subscription_paywall');
+
+        $this->actingAs($owner)
+            ->put(route('students.update', $existingStudent->id), [
+                'full_name' => 'Modified Name',
+                'gender' => 'male',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('subscription_paywall');
+
+        $this->actingAs($owner)
+            ->delete(route('students.delete', $existingStudent->id))
+            ->assertRedirect()
+            ->assertSessionHas('subscription_paywall');
+
+        $this->actingAs($owner)
+            ->post(route('courses.store'), [
+                'name' => 'Blocked Course',
+                'code' => 'BLK-01',
+                'level' => 'beginner',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('subscription_paywall');
+
+        // Confirm zero mutations occurred
+        $this->assertEquals(1, Student::withoutInstitutionScope()->where('institution_id', $institution->id)->count());
+        $this->assertEquals('Existing Student', $existingStudent->fresh()->full_name);
+
+        // 4. JSON write attempt returns HTTP 402 Payment Required
+        $this->actingAs($owner)
+            ->postJson(route('courses.store'), [
+                'name' => 'Blocked JSON Course',
+                'code' => 'BLK-02',
+                'level' => 'beginner',
+            ])
+            ->assertStatus(402)
+            ->assertJson([
+                'subscription_expired' => true,
+                'code' => 'SUBSCRIPTION_EXPIRED_READ_ONLY',
+            ]);
+
+        // 5. Once Super Admin records renewal payment, full write access is restored immediately
+        app(RecordPlatformPaymentAction::class)->execute([
+            'institution_id' => $institution->id,
+            'subscription_id' => $subscription->id,
+            'plan_id' => $this->proPlan->id,
+            'amount' => 150000,
+            'payment_method' => 'bank_transfer',
+            'reference_number' => 'CBE-RO-RENEW',
+            'billing_period' => 'monthly',
+            'months_covered' => 1,
+            'paid_at' => now()->toDateString(),
+            'idempotency_key' => 'ro-renew-1',
+        ], $superAdmin);
+
+        $this->actingAs($owner)->get(route('students.create'))->assertOk();
+        $this->actingAs($owner)
+            ->post(route('courses.store'), [
+                'name' => 'Restored Course',
+                'code' => 'REST-01',
+                'level' => 'beginner',
+            ])
+            ->assertRedirect()
+            ->assertSessionMissing('subscription_paywall');
+    }
 }

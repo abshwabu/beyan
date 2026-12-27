@@ -154,6 +154,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
                 'status' => fn () => $request->session()->get('status'),
+                'subscription_paywall' => fn () => $request->session()->get('subscription_paywall'),
             ],
             'ziggy' => fn () => [
                 ...(new Ziggy)->toArray(),

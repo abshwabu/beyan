@@ -243,7 +243,7 @@ class PlatformSuperAdminDashboardTest extends TestCase
 
     public function test_subscriptions_move_to_expired_on_schedule_in_time_travel_test(): void
     {
-        // 1. Sub 1: Ended 10 days ago (grace period is 7 days, so 10 >= 7 => Expire & Suspend)
+        // 1. Sub 1: Ended 10 days ago (grace period is 7 days, so 10 >= 7 => Mark Expired in Read-Only Mode, keep institution active for viewing)
         $subExpired = Subscription::create([
             'institution_id' => $this->institution->id,
             'plan_id' => $this->standardPlan->id,
@@ -258,9 +258,9 @@ class PlatformSuperAdminDashboardTest extends TestCase
         Artisan::call('platform:subscriptions:check-expiry');
 
         $this->assertEquals('expired', $subExpired->fresh()->status);
-        $this->assertEquals('suspended', $this->institution->fresh()->status);
+        $this->assertEquals('active', $this->institution->fresh()->status);
 
-        // 2. Sub 2: Ended 3 days ago (grace period is 7 days => Grace Period, not yet suspended)
+        // 2. Sub 2: Ended 3 days ago (grace period is 7 days => Grace Period, not yet expired)
         $inst2 = Institution::create([
             'name' => 'Grace Madrasa',
             'slug' => 'grace-madrasa',
@@ -283,6 +283,13 @@ class PlatformSuperAdminDashboardTest extends TestCase
 
         $this->assertEquals('grace_period', $subGrace->fresh()->status);
         $this->assertEquals('active', $inst2->fresh()->status);
+
+        // 3. Owner of expired institution can still view dashboard in read-only mode, while writes trigger the payment modal flash
+        $this->actingAs($this->tenantOwner)->get('/dashboard')->assertOk();
+        $this->actingAs($this->tenantOwner)
+            ->post('/students', ['full_name' => 'Blocked Student', 'gender' => 'male'])
+            ->assertRedirect()
+            ->assertSessionHas('subscription_paywall');
     }
 
     public function test_impersonation_is_time_limited_bannered_and_fully_audited(): void
